@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **145 automated tests** plus a **23-step end-to-end UI audit** and a **30× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **155 automated tests** plus a **23-step end-to-end UI audit** and a **100× soak run**.
 
 ---
 
@@ -25,7 +25,7 @@ Browser (vanilla ES modules, no framework, no build step)
  ├─ public/js/api.js        backend → browser-direct live upgrade → demo (all labelled)
  ├─ public/js/ai-engine.js  indicators → factors → verdict → trade plan → regime
  ├─ public/js/views.js      HTML templates for all 9 tabs
- ├─ public/js/risk.js       portfolio risk metrics (vol, drawdown, Sharpe, effective holdings)
+ ├─ public/js/risk.js       portfolio risk: covariance vol + correlation matrix, drawdown, Sharpe, effective holdings
  ├─ public/js/drawer.js     detail drawer (chart + verdict + plan + news)
  └─ shared/*.js             universe, format, yahoo parsers, session clock (server + browser)
             │  fetch /api/*  (relative URLs)
@@ -51,9 +51,9 @@ Express server (server.js)
 
 | Check | How | Result |
 |---|---|---|
-| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **145 pass, 0 fail** |
+| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **155 pass, 0 fail** |
 | End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh + the `/` search shortcut) | **23/23 steps, 0 errors** |
-| Soak (30×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **30/30 clean, 0 5xx, p50 ≈ 35 ms, memory plateaus** |
+| Soak (100×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **100/100 clean, 0 5xx, p50 ≈ 26 ms, RSS delta ≈ 33 MB** |
 | Live provider paths | `test/live-path.test.js` — stubbed Yahoo/CoinGecko/Kraken payloads through the real endpoints (incl. 429 → Kraken fallback and breaker opening) | **9/9 pass** |
 | Syntax check | `npm run lint` | every JS file parses |
 | CI | `.github/workflows/ci.yml` — Node 20 / 22 / 24: syntax, tests, audit, docker build | green |
@@ -74,9 +74,9 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 ```bash
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
-npm test             # 145 tests
+npm test             # 155 tests
 npm run audit        # 23-step UI audit (jsdom walk)
-npm run soak         # 30× soak: tests + audit, API burst, static assets, memory
+npm run soak         # 30× soak: tests + audit, API burst, static assets, memory (CI runs 3×)
 npm run lint         # syntax check
 docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 ```
@@ -88,6 +88,7 @@ docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 - **News sentiment** is a transparent keyword lexicon with negation handling — not an LLM, not a prediction.
 - **Price alerts** are evaluated in the open browser tab (every 60s); notifications require permission; alerts are a convenience, not a guaranteed service.
 - **Portfolio FX** uses live rates when available, static fallbacks otherwise; mixing currencies is approximate.
+- **Portfolio risk** volatility/correlation come from daily closes only (no dividends, no FX hedging, no interest rates), estimated over the last ~1 year of overlapping sessions; when any pair cannot be measured the panel falls back to the USD-weighted average and says so. It is a read-out, not a VaR/stress model.
 - **Browser-direct upgrade** relies on a public CORS proxy (allorigins) when the server itself is offline — a privacy caveat, clearly labelled in the UI.
 
 ## 8. Suggested next steps

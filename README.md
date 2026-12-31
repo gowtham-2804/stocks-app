@@ -27,7 +27,7 @@ Every release is documented in [`CHANGELOG.md`](CHANGELOG.md) (semantic versioni
 
 ## Manager review brief
 
-A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (145 tests · 23-step UI audit · 30× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (155 tests · 23-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
 
 ---
 
@@ -42,7 +42,7 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 145 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 155 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run soak    # 30x soak: full tests + UI audit each run, 340-request API burst, static assets, memory
 npm run audit   # 23-step UI audit: boots the real app in jsdom and walks every tab + interaction
 npm run lint    # syntax-check every JS file
@@ -65,7 +65,7 @@ Run it on your own machine (with internet) and every tab is **live** immediately
 | **AI Picks** | Every analysed symbol ranked by AI score — filter by market, signal, min score, risk, R:R |
 | **Watchlist** | ★ any asset from anywhere; stored in your browser (`localStorage`); **⬇ Export CSV** |
 | **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills, in-app toasts, optional **desktop notifications** and an opt-in **chime** when a level is crossed |
-| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **portfolio risk** (weighted volatility, max drawdown, Sharpe proxy, effective holdings, per-holding share of risk), **AI portfolio review**, **backup export/import** and **⬇ Export CSV** (local + USD columns, TOTAL row) |
+| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **portfolio risk** (covariance-based volatility from daily returns, max drawdown, Sharpe proxy, effective holdings, diversification ratio, **correlation heatmap**, per-holding share of risk), **AI portfolio review**, **backup export/import** and **⬇ Export CSV** (local + USD columns, TOTAL row) |
 
 Tip: press **`/`** anywhere to jump to the search box, and `Esc` to close the search results or the detail drawer.
 
@@ -164,7 +164,7 @@ stocks-app/
 │       ├── api.js            data layer: backend → browser-direct upgrade → demo
 │       ├── ai-engine.js      the local AI: indicators → factors → verdict → trade plan → regime
 │       ├── chart.js          zero-dependency SVG candlestick chart with crosshair
-│       ├── risk.js           portfolio risk metrics (volatility, drawdown, Sharpe proxy, effective holdings)
+│       ├── risk.js           portfolio risk: covariance vol, correlation matrix, drawdown, Sharpe, effective holdings
 │       ├── drawer.js         detail drawer: chart + AI verdict + plan + levels + news
 │       ├── alerts.js         price-alert logic (evaluate, distance, describe, sanitise)
 │       ├── sentiment.js      tiny local news-sentiment lexicon (scores headlines -1..1)
@@ -172,7 +172,7 @@ stocks-app/
 │       ├── chime.js          opt-in WebAudio alert chime (two notes, no files)
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     145 node:test suites (engine, data, API, live-path, session, csv, jsdom UI smoke, features)
+├── test/                     155 node:test suites (engine, data, API, live-path, session, csv, risk, jsdom UI smoke, features)
 ├── scripts/audit.js          23-step end-to-end UI audit (jsdom walk of every tab + interaction)
 ├── scripts/soak.js           soak runner: N× tests + audit, API concurrency burst, static assets, memory
 ├── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
@@ -202,6 +202,7 @@ npm test
 - **Sub-cent coin precision**: `roundPrice()` (in `shared/format.js`) keeps 4 significant digits below $1, so PEPE/SHIB prices, 24h ranges, ATHs and 168-point sparklines never round to `0` — covered on the demo generator (`test/data.test.js`), the CoinGecko normaliser and the live `/api/crypto/markets` payload (`test/live-path.test.js`).
 - **Live provider paths** (`test/live-path.test.js`): stubs `fetch` with realistic Yahoo chart/search/news, CoinGecko markets/history and Kraken payloads and drives the real API end-to-end — live quote/batch/search/news/crypto/history, `mode: live` health, CoinGecko 429 → Kraken fallback, all-providers-down demo fallback, and breaker opening after 3 failures. This covers the code path the offline sandbox soak cannot reach.
 - **Portfolio risk** (`test/risk.test.js`): `portfolioRisk()` weighted volatility / max drawdown / 1-year return / Sharpe proxy, inverse-Herfindahl effective holdings, per-holding share of risk (sums to 100), holdings without history excluded from the weighted figures, `trailingReturn()`, risk-label and score thresholds, and an end-to-end run over real demo quotes + analyses.
+- **Correlation & covariance risk** (`test/risk.test.js`): `dailyReturns()` / `annualisedFromReturns()` / `correlationOf()` (Pearson on timestamp-aligned daily returns, `null` below 30 overlapping sessions or for a flat leg) and `covarianceRisk()` — covariance volatility σ = √(wᵀΣw), Euler risk contributions that sum to 100, diversification ratio, and a strict fallback to the weighted average whenever any pair cannot be measured or fewer than two holdings have history.
 - **Soak** (`npm run soak`, 30× locally / 3× in CI): repeats the full test suite + UI audit, checks every `index.html` ref and manifest icon returns 200, bursts 340 API requests at 24-way concurrency (all statuses correct, 0 5xx, p50 ≈ 35 ms), and samples server memory.
 - **UI audit** (`npm run audit`, also in CI): boots the real `app.js` in jsdom against the real API and walks every tab plus search (incl. empty-symbol Enter and the `/` shortcut), card click, keyboard activation, sort, picks filter, star toggle, holdings, cash, alerts (add/trigger/toast/chime/remove), backup reject + restore, CSV + backup downloads and refresh — failing on any leaked `undefined`/`NaN`, timeout or collected error.
 

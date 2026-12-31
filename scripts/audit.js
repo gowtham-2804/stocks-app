@@ -273,6 +273,22 @@ await step('portfolio: add holding + set cash', async () => {
   if (!riskPanel.includes('Sharpe (1y proxy)')) throw new Error('portfolio risk panel is missing the Sharpe tile');
   if (/NaN|undefined/.test(riskPanel.slice(0, 1200))) throw new Error('portfolio risk panel leaked NaN/undefined');
 
+  // a second holding switches the panel to covariance risk + the correlation heatmap
+  const form2 = win.document.querySelector('form[data-form="add-holding"]');
+  field(form2, 'symbol').value = 'TCS.NS';
+  field(form2, 'qty').value = '2';
+  field(form2, 'avgCost').value = '3500';
+  fire(form2, 'submit');
+  await waitFor(() => win.StockPilot.state.portfolio.some((h) => h.symbol === 'TCS.NS'), 'second holding added');
+  await waitFor(() => main().includes('Diversification ratio'), 'diversification tile');
+  await waitFor(() => main().includes('corr-table'), 'correlation matrix');
+  const corr = main().slice(main().indexOf('corr-table'));
+  if (!corr.includes('Correlation') || !/RELIA/.test(corr) || !/TCS\.NS/.test(corr)) {
+    throw new Error('correlation matrix is missing its holdings');
+  }
+  if (/NaN|undefined/.test(corr.slice(0, 900))) throw new Error('correlation matrix leaked NaN/undefined');
+  if (!main().includes('covariance-based')) throw new Error('volatility tile should say covariance-based');
+
   const cashForm = win.document.querySelector('form[data-form="set-cash"]');
   if (cashForm) {
     field(cashForm, 'cash').value = '5000';
