@@ -28,6 +28,11 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
   cases, candle fallback, risk labels/scores, `trailingReturn()`, and an
   end-to-end run over real demo quotes + analyses.
 - **UI audit** now asserts the risk panel renders (tiles + no `NaN`/`undefined`).
+- **100× soak on the release commit** (`node scripts/soak.js 100`): **SOAK PASSED** —
+  100/100 clean test runs (145 tests, avg 5715 ms) and 100/100 clean UI audits
+  (avg 4076 ms); all `index.html` refs + manifest icons returned 200; API burst of
+  340 requests @ 24 concurrent had correct statuses with 0 5xx (p50 26 ms · p95
+  90 ms · max 185 ms); server RSS delta over the burst 32.9 MB.
 - **Service worker** precaches `/js/risk.js` (`sp-shell-v1` → `sp-shell-v2`), and the
   SW test now enumerates *every* file in `public/js` so a new module can never be
   forgotten again.
