@@ -43,12 +43,19 @@ const summary = { runs: RUNS, testFails: 0, auditFails: 0, testTimes: [], auditT
 let firstFailures = [];
 
 for (let i = 1; i <= RUNS; i += 1) {
-  const tests = await run(process.execPath, ['--test', '--test-force-exit', ...TEST_FILES]);
+  const tests = await run(process.execPath, ['--test', ...TEST_FILES]);
   summary.testTimes.push(tests.ms);
-  const testsOk = tests.code === 0 && /# fail 0/.test(tests.out);
+  let testsOk = tests.code === 0 && /# fail 0/.test(tests.out);
+  const m = tests.out.match(/# tests (\d+)/);
+  const count = m ? Number(m[1]) : null;
   if (i === 1) {
-    const m = tests.out.match(/# tests (\d+)/);
-    summary.testCount = m ? Number(m[1]) : null;
+    summary.testCount = count;
+  } else if (count != null && summary.testCount != null && count !== summary.testCount) {
+    // Every pass must run the same number of tests — a smaller count means
+    // tests were silently dropped (e.g. an early exit), which would be a
+    // false green in CI.
+    testsOk = false;
+    firstFailures.push(`tests run ${i}: ran ${count} tests, expected ${summary.testCount} (suite dropped tests)`);
   }
   if (!testsOk) {
     summary.testFails += 1;

@@ -1,0 +1,196 @@
+# Changelog
+
+All notable changes to **StockPilot AI** are recorded here. The project follows
+[semantic versioning](https://semver.org): **MAJOR.MINOR.PATCH**.
+
+---
+
+## [1.5.0] — 2026-12-31
+
+### Fixed — robustness against degenerate market data
+
+A hostile-input sweep of the pure modules (zero volume, missing volume, all-zero
+prices, flat series, empty candle lists) found three ways a bad data point could
+poison the UI with `NaN`:
+
+- **`analyze()` returned `NaN` when volume was 0 or missing** — the volume-trend
+  factor computed `avgVol20 / avgVol50` = `0 / 0`, and `clamp(NaN, …)` happily
+  propagated it into the composite 0–100 score. The app is built to survive any
+  keyless provider response, so every factor is now guaranteed finite.
+- **`annualizedVolatility()` returned `NaN` on zero prices** — `0 / 0` returns
+  were included in the standard deviation. Non-finite returns are skipped and
+  the function returns `null` when fewer than two usable returns remain.
+- **`renderChartSVG()` threw on an empty candle list and leaked `NaN` when
+  candles had no `v` (volume) field** — empty data now renders a friendly
+  "No chart data" SVG, and missing volume is treated as `0`.
+
+### Fixed — test runner reliability (false-green risk)
+
+- **`--test-force-exit` dropped tests intermittently.** With the flag, Node's
+  test runner exits as soon as the *fast* child processes finish, while slower
+  files (notably `app-smoke.test.js`) are still running — the suite reported
+  **126 tests instead of 134** on some runs (8 tests silently missing, so a
+  failure in those files could have gone unnoticed). The flag is now removed
+  from `npm test`, CI and the soak runner, and every test file exits cleanly on
+  its own:
+  - `test/app-smoke.test.js` closed the server *before* force-closing its
+    keep-alive sockets and never stopped the app's one-shot timers.
+  - `public/js/app.js` now tracks every one-shot timer (toasts, download
+    object-URL revokes, refresh spinners) in a `tempTimers` set that
+    `destroy()` cancels, and `destroy()` also aborts in-flight client requests.
+  - `public/js/api.js` tracks pending `AbortController`s (`abortPendingRequests()`)
+    and `unref()`s its timeout timers so a pending timeout can never keep the
+    Node event loop (or a test run) alive.
+- **Soak guard**: `scripts/soak.js` now fails if any pass runs a different
+  number of tests than the first — a dropped test can never look like a pass.
+- Smoke test now exits in ~3.8 s instead of ~12.5 s; the full suite runs in
+  ~6 s.
+
+### Added
+
+- **`/` keyboard shortcut** — press `/` anywhere to jump to the search box
+  (ignored while typing in a field). Verified by a new UI-audit step.
+- **`CHANGELOG.md`** (this file).
+- **Unit tests for `roundPrice()`** — sub-cent prices keep 4–5 significant digits,
+  `null`/`NaN`/`Infinity` return `null`, idempotent.
+- **Robustness tests** — `clamp()` NaN/Infinity handling, zero-volume and
+  all-zero-price `analyze()` results, empty-chart and missing-volume SVGs.
+
+### Changed
+
+- **CI modernised**: `actions/checkout@v7` + `actions/setup-node@v7` (Node 24
+  runtime, removes the Node 20 deprecation warning) and the test matrix is now
+  **Node 20 / 22 / 24** — the suite passes on all three (134 tests).
+- **Dockerfile**: reproducible `npm ci --omit=dev` instead of `npm install`.
+- **`.nvmrc`** pins Node 22 for local development.
+- README / docs updated: test count **134**, UI audit **23 steps**, CI matrix.
+
+---
+
+## [1.4.1] — 2026-12-31
+
+### Fixed
+
+- **Sub-cent coin prices rounded to zero** (`price: 0` for PEPE/SHIB) — the
+  fixed 4-decimal `round4()` collapsed `$0.00001234` to `0`, which broke
+  `price > 0` checks, the AI engine and the UI. This was the cause of the
+  failing `test (20)` / `test (22)` CI job (live CoinGecko path only; the
+  offline demo path never rounded `price`).
+- New shared **`roundPrice()`** (`shared/format.js`): 4 decimals for values
+  ≥ $1, 4–5 significant digits below $1. Applied to live CoinGecko prices,
+  sparklines and 24h change, Kraken prices, crypto history candles and the
+  demo generator (prices, OHLC, 24h range, ATH, sparklines, quotes).
+- Regression tests on the demo markets and the live CoinGecko fixture.
+
+---
+
+## [1.4.0] — 2026-12-31
+
+### Added
+
+- **30× soak runner** (`npm run soak`) — repeats the full test suite and UI
+  audit, checks every `index.html` reference and manifest icon returns 200,
+  bursts 340 API requests at 24-way concurrency (all statuses correct, 0 5xx),
+  sweeps 8000 requests and samples server RSS.
+- **Live-provider integration tests** (`test/live-path.test.js`) — stub `fetch`
+  with realistic Yahoo chart/search/news, CoinGecko markets/history and Kraken
+  payloads and drive the real API end-to-end: live quote/batch/search/news/
+  crypto/history, `mode: live` health, CoinGecko 429 → Kraken fallback,
+  all-providers-down demo fallback, breaker opening after 3 failures.
+- Soak step in CI (`node scripts/soak.js 3`).
+
+### Fixed
+
+- `/api/crypto/history/:id` now always returns `currency` (previously missing
+  on the CoinGecko path).
+
+---
+
+## [1.3.0] — 2026-12-30
+
+### Added
+
+- **22-step UI audit script** (`npm run audit`) — boots the real `app.js` in
+  jsdom against the real Express API and walks every tab plus search, drawer,
+  sorting, holdings, alerts, backup, CSV and refresh; fails on any leaked
+  `undefined`/`NaN`, timeout or collected error.
+- **Manager review brief** (`docs/REVIEW.md`) — architecture, data sources,
+  security/privacy posture, quality evidence and honest limitations.
+
+### Changed
+
+- **Server hardening** — security headers (`nosniff`, referrer policy), JSON 404
+  for unknown API routes (SPA fallback preserved for the app shell), friendly
+  `400 Invalid JSON body` on malformed JSON, real port logging, graceful
+  SIGINT/SIGTERM shutdown.
+
+---
+
+## [1.2.0] — 2026-12-30
+
+### Added
+
+- **Offline app shell** — service worker (`public/sw.js`): network-first
+  same-origin GETs, `/api/*` never cached, navigation falls back to
+  `/index.html`, versioned precache list (`sp-shell-v1`, 21 assets) with
+  automatic cleanup of old caches.
+- **CSV export** — portfolio and watchlist exports (`csv.js`): RFC-4180
+  quoting, formula-injection guard (`' ` prefix for cells starting
+  `= + - @ \t \r`), CRLF output, USD + local currency columns, weights and a
+  `TOTAL` row; dated `stockpilot-<kind>-<YYYY-MM-DD>.csv` filenames.
+- **Alert chime** — opt-in WebAudio two-note chime (`chime.js`), no audio files,
+  remembered in `localStorage`.
+
+---
+
+## [1.1.0] — 2026-12-30
+
+### Added
+
+- **Market session clocks** — timezone-aware open/closed state + countdowns
+  for NSE/BSE (IST), NYSE/NASDAQ (ET, incl. DST), LSE (GMT/BST), 24/7 crypto;
+  "exchange holidays not modelled" is stated in the UI.
+- **News sentiment** — local lexicon scoring of headlines
+  (`sentiment.js`), labelled "local lexicon, not AI-generated"; bullish /
+  bearish / neutral counts and per-headline tone dots.
+- **Browser notifications** — optional, only when
+  `Notification.permission === 'granted'`; no push server.
+- **PWA installability** — manifest (`standalone`, dark theme, SVG icons),
+  maskable icon, theme-color, service worker registration.
+
+---
+
+## [1.0.0] — 2026-12-30
+
+### Added
+
+- **StockPilot AI** — full-stack keyless app covering **India (NSE/BSE), US
+  (NYSE/NASDAQ), UK (LSE) and crypto**:
+  - Express server (`server.js`) with `/api/quote`, `/api/quotes`, `/api/search`,
+    `/api/news/:symbol`, `/api/crypto/markets`, `/api/crypto/history/:id`,
+    `/api/reference`, `/api/health`, `/api/refresh`.
+  - Zero-dependency vanilla-JS frontend: dashboard, India, US, UK, Crypto,
+    AI Picks, Watchlist, Alerts, Portfolio; detail drawer with candlestick
+    chart, AI verdict, trade plan, levels and news.
+  - **Local AI engine** (`ai-engine.js`): SMA/EMA, RSI, MACD, Bollinger Bands,
+    ATR, volatility, momentum, 52-week position, volume trend, drawdown and
+    structure → 10 weighted factors → 0–100 score → Strong Buy … Strong Sell
+    with confidence, risk, trend, bullets, summary and an ATR-based trade plan;
+    plus a market-regime breadth meter.
+  - **Keyless data chain**: Yahoo `v8/finance/chart` + `v1/finance/search`
+    (quotes, search, news), CoinGecko keyless markets/history, Kraken fallback,
+    allorigins CORS proxy for browser-direct upgrades — and a deterministic,
+    clearly-labelled **demo generator** so the app works fully offline.
+  - Watchlist, portfolio (live P&L in USD with FX via `USDINR=X`, `GBPUSD=X`,
+    `EURUSD=X`), price alerts, news headlines, top movers + market breadth.
+  - CI workflow, Dockerfile, MIT `LICENSE`, README, `docs/RESEARCH.md`.
+
+---
+
+[1.5.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.5.0
+[1.4.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.4.1
+[1.4.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.4.0
+[1.3.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.3.0
+[1.2.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.2.0
+[1.1.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.1.0
+[1.0.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.0.0

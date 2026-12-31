@@ -3,8 +3,8 @@ FROM node:22-alpine AS base
 WORKDIR /app
 
 # Production dependencies only (express + compression)
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 # App code
 COPY server.js ./

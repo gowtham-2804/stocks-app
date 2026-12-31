@@ -46,7 +46,8 @@ export function computeLayout(candles, { width = 1000, height = 420 } = {}) {
   for (const c of candles) {
     if (c.l < min) min = c.l;
     if (c.h > max) max = c.h;
-    if (c.v > maxVol) maxVol = c.v;
+    const v = Number(c.v) || 0; // missing volume must not become NaN
+    if (v > maxVol) maxVol = v;
   }
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
     min = 0;
@@ -58,7 +59,7 @@ export function computeLayout(candles, { width = 1000, height = 420 } = {}) {
 
   const xs = candles.map((_, i) => plot.left + (n === 1 ? plot.width / 2 : (i / (n - 1)) * plot.width));
   const yPrice = (v) => plot.top + ((max - v) / (max - min)) * plot.height;
-  const yVol = (v) => (height - padB) - (v / (maxVol || 1)) * volH;
+  const yVol = (v) => (height - padB) - ((Number(v) || 0) / (maxVol || 1)) * volH;
   const barWidth = Math.max(1.2, Math.min(11, (plot.width / n) * 0.62));
 
   return { xs, yPrice, yVol, min, max, maxVol, plot, volTop, volH, barWidth, width, height, padB };
@@ -79,6 +80,9 @@ export function renderChartSVG(candles, opts = {}) {
   const down = opts.downColor || '#ea3943';
   const grid = '#1d2530';
   const axisText = '#7b8794';
+  if (!Array.isArray(candles) || candles.length === 0) {
+    return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" class="chart-svg chart-empty" role="img" aria-label="No chart data"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" fill="#7b8794" font-size="14" font-family="ui-sans-serif, system-ui">No chart data</text></svg>`;
+  }
   const L = computeLayout(candles, { width, height });
   const n = candles.length;
   const parts = [];
@@ -107,7 +111,7 @@ export function renderChartSVG(candles, opts = {}) {
   if (opts.showVolume !== false) {
     for (let i = 0; i < n; i += 1) {
       const c = candles[i];
-      const y = L.yVol(c.v);
+      const y = L.yVol(Number(c.v) || 0);
       const h = Math.max(1, height - L.padB - y);
       parts.push(`<rect x="${(L.xs[i] - L.barWidth / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${L.barWidth.toFixed(1)}" height="${h.toFixed(1)}" fill="${c.c >= c.o ? up : down}" opacity="0.28"/>`);
     }

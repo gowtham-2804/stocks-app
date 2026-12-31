@@ -5,7 +5,7 @@ import { demoQuote, demoCandles, demoCryptoMarkets, tradesOnWeekends } from '../
 import { parseYahooChart, parseYahooSearch, buildYahooChartUrl, buildYahooSearchUrl, inferCurrency, isSafeSymbol, parseYahooChart as parse } from '../shared/yahoo.js';
 import { localSearch, UNIVERSE, ALL_ENTRIES, findEntry, getUniverse } from '../shared/universe.js';
 import {
-  fmtPrice, fmtPct, fmtChange, fmtCompact, fmtVolume, fmtRelative, toPounds, normCurrency,
+  fmtPrice, fmtPct, fmtChange, fmtCompact, fmtVolume, fmtRelative, toPounds, normCurrency, roundPrice, clamp,
 } from '../shared/format.js';
 import { niceTicks, computeLayout, renderChartSVG } from '../public/js/chart.js';
 import {
@@ -258,6 +258,36 @@ test('fmtPrice: currencies, pence, tiny crypto prices', () => {
   assert.equal(fmtPrice(1234567.89, 'INR'), '₹12,34,567.89'); // Indian digit grouping
 });
 
+test('roundPrice: 4 decimals above $1, 4-5 significant digits below $1', () => {
+  assert.equal(roundPrice(65000.12345), 65000.1235);
+  assert.equal(roundPrice(2.5), 2.5);
+  assert.equal(roundPrice(1), 1);
+  assert.equal(roundPrice(0.5), 0.5);
+  assert.equal(roundPrice(0.00001234), 0.00001234);
+  assert.equal(roundPrice(0.0000082), 0.0000082);
+  assert.equal(roundPrice(0.000000123456789), 0.00000012346); // 5 significant digits for tiny values
+  assert.ok(roundPrice(0.00001234) > 0, 'sub-cent prices must not collapse to zero');
+  assert.equal(roundPrice(0), 0);
+  assert.equal(roundPrice(null), null);
+  assert.equal(roundPrice(undefined), null);
+  assert.equal(roundPrice(NaN), null);
+  assert.equal(roundPrice(Infinity), null);
+  assert.equal(roundPrice(-0.00001234), -0.00001234);
+  // idempotent
+  for (const v of [0.00001234, 12345.6789, 0.9999, 0.0000000001]) {
+    assert.equal(roundPrice(roundPrice(v)), roundPrice(v));
+  }
+});
+
+test('clamp: NaN falls back to the midpoint, infinities clamp to the bounds', () => {
+  assert.equal(clamp(NaN, 0, 100), 50);
+  assert.equal(clamp(Infinity, 0, 100), 100);
+  assert.equal(clamp(-Infinity, 0, 100), 0);
+  assert.equal(clamp(120, 0, 100), 100);
+  assert.equal(clamp(-3, 0, 100), 0);
+  assert.equal(clamp(42, 0, 100), 42);
+});
+
 test('fmtPct / fmtChange / fmtCompact', () => {
   assert.equal(fmtPct(1.234), '+1.23%');
   assert.equal(fmtPct(-1.5), '−1.50%');
@@ -320,6 +350,27 @@ test('renderChartSVG: produces well-formed SVG with candles, overlays and axis t
   assert.ok(!svg.includes('NaN'), 'no NaN in SVG');
   const lineSvg = renderChartSVG(q.candles, { mode: 'line' });
   assert.ok(lineSvg.includes('<path'));
+});
+
+test('renderChartSVG: empty candle list renders a friendly empty state, no throw', () => {
+  const svg = renderChartSVG([]);
+  assert.ok(svg.includes('chart-empty'));
+  assert.ok(!svg.includes('NaN'));
+  const svg2 = renderChartSVG(null);
+  assert.ok(svg2.includes('chart-empty'), 'null candles must not throw');
+});
+
+test('renderChartSVG: candles without a volume field do not leak NaN', () => {
+  const candles = demoCandles('AAPL', 60).map((c) => ({ t: c.t, o: c.o, h: c.h, l: c.l, c: c.c }));
+  const svg = renderChartSVG(candles, {});
+  assert.ok(!svg.includes('NaN'), 'missing volume must be treated as 0');
+  const withZero = demoCandles('AAPL', 60).map((c) => ({ ...c, v: 0 }));
+  assert.ok(!renderChartSVG(withZero, {}).includes('NaN'));
+  // flat prices must not divide by zero either
+  const flat = Array.from({ length: 40 }, (_, i) => ({ t: 1700000000000 + i * 86400000, o: 5, h: 5, l: 5, c: 5, v: 10 }));
+  const flatSvg = renderChartSVG(flat, {});
+  assert.ok(!flatSvg.includes('NaN'));
+  assert.ok(flatSvg.includes('<svg'));
 });
 
 test('sparklineSVG + scoreRing render usable SVG', () => {

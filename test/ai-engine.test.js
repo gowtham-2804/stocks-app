@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   smaSeries, emaSeries, rsiSeries, macdSeries, bollingerSeries, atrSeries,
   returnOver, annualizedVolatility, maxDrawdown, slopePct, swingLevels, pivotPoints,
-  signalForScore, signalTone, analyze, marketRegime,
+  signalForScore, signalTone, analyze, marketRegime, clamp,
 } from '../public/js/ai-engine.js';
 import { demoQuote } from '../lib/demo.js';
 
@@ -203,4 +203,75 @@ test('marketRegime: risk-on for broad uptrends, risk-off for downtrends', () => 
   assert.ok(bear.breadth < 20);
   assert.ok(bull.mood > bear.mood);
   assert.equal(marketRegime([]).mood, 50);
+});
+
+/* ------------------------------------------------------------------ */
+/* Robustness: degenerate inputs must never poison the score           */
+/* ------------------------------------------------------------------ */
+
+test('clamp() is NaN-safe (midpoint), clamps infinities', () => {
+  assert.equal(clamp(NaN, -1, 1), 0);
+  assert.equal(clamp(NaN, 0.5, 25), 12.75);
+  assert.equal(clamp(Infinity, -1, 1), 1);
+  assert.equal(clamp(-Infinity, -1, 1), -1);
+  assert.equal(clamp(2, -1, 1), 1);
+  assert.equal(clamp(-2, -1, 1), -1);
+});
+
+test('annualizedVolatility() ignores zero/NaN prices instead of returning NaN', () => {
+  assert.equal(annualizedVolatility([0, 0, 0, 0]), null, 'all-zero series has no volatility');
+  assert.equal(annualizedVolatility([100, 0, 0, 0]), null, 'fewer than 2 usable returns -> null');
+  for (const noisy of [[100, 110, 121, 0], [100, 0, 110, 121], [0, 100, 110, 121]]) {
+    const v = annualizedVolatility(noisy);
+    assert.ok(Number.isFinite(v) && v >= 0, `${JSON.stringify(noisy)} -> ${v} must be finite`);
+  }
+  assert.ok(annualizedVolatility([100, 110, 121, 0]) > 100, 'a crash to zero is a real, large move');
+  const v = annualizedVolatility([100, 101, 99, 102, 101]);
+  assert.ok(Number.isFinite(v) && v >= 0);
+});
+
+test('analyze(): zero volume (data source without volume) still yields a finite score', () => {
+  const candles = makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, v: 0 }));
+  const a = analyze(quoteFrom(candles));
+  assert.ok(Number.isFinite(a.score), `score was ${a.score}`);
+  assert.ok(a.score >= 0 && a.score <= 100);
+  const vol = a.factors.find((f) => f.key === 'volumeTrend');
+  assert.ok(vol && Number.isFinite(vol.score), 'volume factor must be finite');
+  assert.ok(!JSON.stringify(a).includes('NaN'));
+});
+
+test('analyze(): missing volume field (undefined) still yields a finite score', () => {
+  const candles = makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, v: undefined }));
+  const a = analyze(quoteFrom(candles));
+  assert.ok(Number.isFinite(a.score), `score was ${a.score}`);
+  assert.ok(!JSON.stringify(a).includes('NaN'));
+});
+
+test('analyze(): all-zero prices produce a finite score (no NaN)', () => {
+  const candles = makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, o: 0, h: 0, l: 0, c: 0, v: 100 }));
+  const q = quoteFrom(candles);
+  q.price = 0;
+  q.prevClose = 0;
+  const a = analyze(q);
+  assert.ok(Number.isFinite(a.score), `score was ${a.score}`);
+  assert.ok(a.score >= 0 && a.score <= 100);
+  assert.ok(!JSON.stringify(a).includes('NaN'));
+});
+
+test('analyze(): every factor score is finite across hostile inputs', () => {
+  const hostile = [
+    makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, v: 0 })),
+    makeCandles(60, { drift: 0 }).map((c) => ({ ...c, o: 100, h: 100, l: 100, c: 100, v: 10 })),
+    makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, v: 1e300 })),
+    makeCandles(120, { drift: 0.001 }).map((c) => ({ ...c, o: -c.o, h: -c.h, l: -c.l, c: -c.c })),
+  ];
+  for (const candles of hostile) {
+    const a = analyze(quoteFrom(candles));
+    assert.ok(Number.isFinite(a.score), `score ${a.score}`);
+    for (const f of a.factors) assert.ok(Number.isFinite(f.score), `${f.key} = ${f.score}`);
+    assert.ok(Number.isFinite(a.confidence), 'confidence finite');
+    assert.ok(Number.isFinite(a.plan.entryMid), 'entry finite');
+    assert.ok(Number.isFinite(a.plan.stopLoss), 'stop finite');
+    assert.ok(a.plan.targets.every((t) => Number.isFinite(t)), 'targets finite');
+  }
 });

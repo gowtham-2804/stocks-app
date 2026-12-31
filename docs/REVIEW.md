@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **124 automated tests** plus a **22-step end-to-end UI audit** and a **30× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **134 automated tests** plus a **23-step end-to-end UI audit** and a **30× soak run**.
 
 ---
 
@@ -50,12 +50,12 @@ Express server (server.js)
 
 | Check | How | Result |
 |---|---|---|
-| Unit + integration tests | `npm test` (Node's built-in runner) | **124 pass, 0 fail** |
-| End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh) | **22/22 steps, 0 errors** |
+| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **134 pass, 0 fail** |
+| End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh + the `/` search shortcut) | **23/23 steps, 0 errors** |
 | Soak (30×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **30/30 clean, 0 5xx, p50 ≈ 35 ms, memory plateaus** |
 | Live provider paths | `test/live-path.test.js` — stubbed Yahoo/CoinGecko/Kraken payloads through the real endpoints (incl. 429 → Kraken fallback and breaker opening) | **9/9 pass** |
 | Syntax check | `npm run lint` | every JS file parses |
-| CI | `.github/workflows/ci.yml` — Node 20 & 22: syntax, tests, audit, docker build | green |
+| CI | `.github/workflows/ci.yml` — Node 20 / 22 / 24: syntax, tests, audit, docker build | green |
 | Container | `Dockerfile` (node:22-alpine, non-root, healthcheck) | builds |
 | Runtime health | `GET /api/health` — mode + per-provider circuit-breaker state + cache sizes | served |
 
@@ -73,8 +73,8 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 ```bash
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
-npm test             # 124 tests
-npm run audit        # 22-step UI audit (jsdom walk)
+npm test             # 134 tests
+npm run audit        # 23-step UI audit (jsdom walk)
 npm run soak         # 30× soak: tests + audit, API burst, static assets, memory
 npm run lint         # syntax check
 docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai

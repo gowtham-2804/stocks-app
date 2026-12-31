@@ -6,7 +6,7 @@
 import { MARKETS, UNIVERSE, BENCHMARKS, COMMODITIES, DEFAULT_WATCHLIST, localSearch } from '../../shared/universe.js';
 import { analyze, marketRegime } from './ai-engine.js';
 import {
-  loadQuotes, loadQuote, loadCryptoMarkets, loadSearch, backendHealth, backendRefresh, NET,
+  loadQuotes, loadQuote, loadCryptoMarkets, loadSearch, backendHealth, backendRefresh, abortPendingRequests, NET,
 } from './api.js';
 import {
   renderDashboard, renderMarketView, renderCryptoView, renderPicksView, renderWatchlistView, renderPortfolioView,
@@ -84,6 +84,7 @@ const state = {
 };
 
 let renderTimer = null;
+const tempTimers = new Set(); // one-shot timers (toasts, downloads, spinners) — cleared on destroy()
 let lastRenderAt = 0;
 let pendingHolding = null;
 const timers = [];
@@ -403,6 +404,16 @@ function setView(view) {
 /* Toasts                                                              */
 /* ------------------------------------------------------------------ */
 
+/** setTimeout that is tracked so destroy() can cancel every pending one-shot. */
+function later(fn, ms) {
+  const id = setTimeout(() => {
+    tempTimers.delete(id);
+    fn();
+  }, ms);
+  tempTimers.add(id);
+  return id;
+}
+
 function showToast({ title, body = '', tone = 'info', timeout = 6000 }) {
   const host = document.getElementById('toasts');
   if (!host) return;
@@ -410,9 +421,9 @@ function showToast({ title, body = '', tone = 'info', timeout = 6000 }) {
   el.className = `toast toast-${tone}`;
   el.innerHTML = `<b>${esc(title)}</b>${body ? `<span>${esc(body)}</span>` : ''}`;
   host.appendChild(el);
-  setTimeout(() => {
+  later(() => {
     el.classList.add('out');
-    setTimeout(() => el.remove(), 320);
+    later(() => el.remove(), 320);
   }, timeout);
 }
 
@@ -531,7 +542,7 @@ function downloadText(filename, text, mime = 'text/plain;charset=utf-8') {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    later(() => URL.revokeObjectURL(url), 2000);
     return true;
   } catch (err) {
     showToast({ title: 'Download failed', body: err.message, tone: 'error' });
@@ -849,8 +860,8 @@ async function refreshAll() {
   state.crypto = { coins: [], live: false, source: '', time: 0, loading: false, error: null };
   render();
   ensureViewData(state.view, { force: true });
-  if (btn) setTimeout(() => btn.classList.remove('spinning'), 600);
-  setTimeout(() => {
+  if (btn) later(() => btn.classList.remove('spinning'), 600);
+  later(() => {
     refreshing = false;
   }, 400);
 }
@@ -903,6 +914,17 @@ async function bootInner() {
     if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) return;
     e.preventDefault();
     el.click();
+  });
+  // "/" jumps to the search box from anywhere (ignored while typing in a field)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
+    const input = document.getElementById('search-input');
+    if (!input) return;
+    e.preventDefault();
+    input.focus();
+    input.select();
   });
   document.addEventListener('sp:add-holding', (e) => {
     pendingHolding = e.detail;
@@ -1002,5 +1024,9 @@ window.StockPilot = {
   destroy() {
     timers.forEach((t) => clearInterval(t));
     if (renderTimer) clearTimeout(renderTimer);
+    if (searchTimer) clearTimeout(searchTimer);
+    tempTimers.forEach((t) => clearTimeout(t));
+    tempTimers.clear();
+    abortPendingRequests();
   },
 };
