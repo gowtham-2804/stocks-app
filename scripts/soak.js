@@ -1,0 +1,201 @@
+/**
+ * StockPilot AI — soak runner.
+ *
+ * Runs the full test suite and the UI audit N times in a row (catching flaky
+ * tests / state leaks), then bursts the API under concurrency and checks that
+ * nothing returns 5xx. Exits non-zero if anything fails.
+ *
+ *   node scripts/soak.js [runs=30]
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import app from '../server.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+const RUNS = Math.max(1, Number(process.argv[2]) || 30);
+
+const TEST_FILES = fs
+  .readdirSync(path.join(root, 'test'))
+  .filter((f) => f.endsWith('.test.js'))
+  .sort()
+  .map((f) => `test/${f}`);
+
+function run(cmd, args, cwd = root) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, NODE_ENV: 'test' } });
+    let out = '';
+    let err = '';
+    const started = Date.now();
+    child.stdout.on('data', (d) => {
+      out += d;
+    });
+    child.stderr.on('data', (d) => {
+      err += d;
+    });
+    child.on('close', (code) => resolve({ code, out, err, ms: Date.now() - started }));
+  });
+}
+
+const summary = { runs: RUNS, testFails: 0, auditFails: 0, testTimes: [], auditTimes: [], burst: null };
+let firstFailures = [];
+
+for (let i = 1; i <= RUNS; i += 1) {
+  const tests = await run(process.execPath, ['--test', '--test-force-exit', ...TEST_FILES]);
+  summary.testTimes.push(tests.ms);
+  const testsOk = tests.code === 0 && /# fail 0/.test(tests.out);
+  if (i === 1) {
+    const m = tests.out.match(/# tests (\d+)/);
+    summary.testCount = m ? Number(m[1]) : null;
+  }
+  if (!testsOk) {
+    summary.testFails += 1;
+    if (firstFailures.length < 2) firstFailures.push(`tests run ${i}: exit ${tests.code}\n${(tests.out + tests.err).split('\n').slice(-25).join('\n')}`);
+  }
+
+  const audit = await run(process.execPath, ['scripts/audit.js']);
+  summary.auditTimes.push(audit.ms);
+  const auditOk = audit.code === 0 && /\d+\/\d+ steps passed · 0 error/.test(audit.out);
+  if (!auditOk) {
+    summary.auditFails += 1;
+    if (firstFailures.length < 4) firstFailures.push(`audit run ${i}: exit ${audit.code}\n${(audit.out + audit.err).split('\n').slice(-25).join('\n')}`);
+  }
+
+  if (i % 5 === 0 || i === 1) {
+    console.log(`  run ${String(i).padStart(2)}/${RUNS} — tests ${testsOk ? 'ok' : 'FAIL'} (${(tests.ms / 1000).toFixed(1)}s) · audit ${auditOk ? 'ok' : 'FAIL'} (${(audit.ms / 1000).toFixed(1)}s)`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* API concurrency burst                                               */
+/* ------------------------------------------------------------------ */
+
+const ENDPOINTS = [
+  ['/api/health', 200],
+  ['/api/quote/AAPL?range=1y', 200],
+  ['/api/quote/RELIANCE.NS', 200],
+  ['/api/quote/BP.L', 200],
+  ['/api/quote/BTC-USD', 200],
+  ['/api/quotes?symbols=AAPL,MSFT,NVDA,TCS.NS,RELIANCE.NS,BP.L,BTC-USD', 200],
+  ['/api/search?q=tata', 200],
+  ['/api/news/AAPL', 200],
+  ['/api/crypto/markets', 200],
+  ['/api/crypto/history/bitcoin?days=30', 200],
+  ['/api/reference', 200],
+  ['/api/nope', 404],
+  ['/api/quote/..%2F..%2Fetc', 400],
+  ['/', 200],
+  ['/js/app.js', 200],
+  ['/css/styles.css', 200],
+  ['/sw.js', 200],
+  ['/manifest.webmanifest', 200],
+];
+
+const server = await new Promise((resolve) => {
+  const s = app.listen(0, '127.0.0.1', () => resolve(s));
+});
+const base = `http://127.0.0.1:${server.address().port}`;
+
+/* Static asset sanity: every href/src in index.html + manifest icons resolve. */
+const staticIssues = [];
+{
+  const html = await (await fetch(base + '/')).text();
+  const refs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((r) => !/^(https?:|data:|#)/.test(r));
+  for (const ref of refs) {
+    try {
+      const res = await fetch(base + ref);
+      if (res.status !== 200) staticIssues.push(`${ref} → ${res.status}`);
+    } catch (err) {
+      staticIssues.push(`${ref} → ${err.message}`);
+    }
+  }
+  const manifest = await (await fetch(base + '/manifest.webmanifest')).json();
+  for (const icon of manifest.icons || []) {
+    try {
+      const res = await fetch(base + icon.src);
+      if (res.status !== 200) staticIssues.push(`${icon.src} → ${res.status}`);
+    } catch (err) {
+      staticIssues.push(`${icon.src} → ${err.message}`);
+    }
+  }
+}
+
+const rssBefore = process.memoryUsage().rss;
+
+const TOTAL = 340;
+const CONCURRENCY = 24;
+const latencies = [];
+let expectedFailures = [];
+let serverErrors = [];
+
+async function worker(next) {
+  while (true) {
+    const index = next();
+    if (index >= TOTAL) return;
+    const [route, expected] = ENDPOINTS[index % ENDPOINTS.length];
+    const started = Date.now();
+    try {
+      const res = await fetch(base + route);
+      latencies.push(Date.now() - started);
+      if (res.status !== expected) expectedFailures.push(`${route} → ${res.status} (expected ${expected})`);
+      if (res.status >= 500) serverErrors.push(`${route} → ${res.status}`);
+      await res.text(); // drain
+    } catch (err) {
+      expectedFailures.push(`${route} → ${err.message}`);
+    }
+  }
+}
+
+let cursor = 0;
+const next = () => cursor++;
+const burstStart = Date.now();
+await Promise.all(Array.from({ length: CONCURRENCY }, () => worker(next)));
+const rssAfter = process.memoryUsage().rss;
+latencies.sort((a, b) => a - b);
+const pct = (p) => latencies[Math.min(latencies.length - 1, Math.floor((p / 100) * latencies.length))];
+
+summary.burst = {
+  total: TOTAL,
+  concurrency: CONCURRENCY,
+  wallMs: Date.now() - burstStart,
+  p50: pct(50),
+  p95: pct(95),
+  max: latencies[latencies.length - 1],
+  expectedFailures: [...new Set(expectedFailures)].slice(0, 5),
+  serverErrors: [...new Set(serverErrors)].slice(0, 5),
+  rssDeltaMb: Math.round(((rssAfter - rssBefore) / 1024 / 1024) * 10) / 10,
+};
+summary.staticIssues = staticIssues;
+
+await new Promise((resolve) => server.close(resolve));
+
+/* ------------------------------------------------------------------ */
+/* Report                                                              */
+/* ------------------------------------------------------------------ */
+
+const avg = (arr) => Math.round(arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length));
+console.log('\n================ SOAK REPORT ================');
+console.log(`runs                : ${RUNS}`);
+console.log(`test suite          : ${RUNS - summary.testFails}/${RUNS} clean (avg ${avg(summary.testTimes)} ms, ${summary.testCount ?? '?'} tests)`);
+console.log(`ui audit            : ${RUNS - summary.auditFails}/${RUNS} clean (avg ${avg(summary.auditTimes)} ms)`);
+console.log(`static assets       : ${staticIssues.length ? staticIssues.length + ' broken refs' : 'all index.html refs + manifest icons return 200'}`);
+console.log(`api burst           : ${TOTAL} requests @ ${CONCURRENCY} concurrent — ${summary.burst.expectedFailures.length ? summary.burst.expectedFailures.length + ' unexpected status' : 'all statuses correct'}, ${summary.burst.serverErrors.length} 5xx`);
+console.log(`api latency         : p50 ${summary.burst.p50} ms · p95 ${summary.burst.p95} ms · max ${summary.burst.max} ms (${summary.burst.wallMs} ms wall)`);
+console.log(`server memory       : RSS delta over burst ${summary.burst.rssDeltaMb} MB`);
+
+if (firstFailures.length) {
+  console.log('\nFailures captured:');
+  for (const f of firstFailures) console.log(`---\n${f}`);
+}
+if (summary.burst.expectedFailures.length) console.log('\nUnexpected statuses:\n  ' + summary.burst.expectedFailures.join('\n  '));
+if (summary.burst.serverErrors.length) console.log('\n5xx responses:\n  ' + summary.burst.serverErrors.join('\n  '));
+
+if (staticIssues.length) console.log('\nBroken static refs:\n  ' + staticIssues.join('\n  '));
+
+const ok = summary.testFails === 0 && summary.auditFails === 0 && summary.burst.expectedFailures.length === 0 && summary.burst.serverErrors.length === 0 && staticIssues.length === 0 && summary.burst.rssDeltaMb < 200;
+console.log(ok ? '\nSOAK PASSED ✅' : '\nSOAK FAILED ❌');
+process.exit(ok ? 0 : 1);
