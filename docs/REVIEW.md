@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **162 automated tests** plus a **23-step end-to-end UI audit** and a **100× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **172 automated tests** plus a **23-step end-to-end UI audit** and a **100× soak run**.
 
 ---
 
@@ -26,6 +26,8 @@ Browser (vanilla ES modules, no framework, no build step)
  ├─ public/js/ai-engine.js  indicators → factors → verdict → trade plan → regime
  ├─ public/js/views.js      HTML templates for all 9 tabs
  ├─ public/js/risk.js       portfolio risk: covariance vol + correlation matrix, drawdown, Sharpe, effective holdings
+├─ public/js/compare.js    watchlist comparison rows + best-in-column flags
+├─ shared/holidays.js      exchange holiday + early-close calendars (NSE/BSE, NYSE/Nasdaq, LSE; 2026–2027)
  ├─ public/js/drawer.js     detail drawer (chart + verdict + plan + news)
  └─ shared/*.js             universe, format, yahoo parsers, session clock (server + browser)
             │  fetch /api/*  (relative URLs)
@@ -51,7 +53,7 @@ Express server (server.js)
 
 | Check | How | Result |
 |---|---|---|
-| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **162 pass, 0 fail** |
+| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **172 pass, 0 fail** |
 | End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh + the `/` search shortcut) | **23/23 steps, 0 errors** |
 | Soak (100×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **100/100 clean, 0 5xx, p50 ≈ 26 ms, RSS delta ≈ 33 MB** |
 | Live provider paths | `test/live-path.test.js` — stubbed Yahoo/CoinGecko/Kraken payloads through the real endpoints (incl. 429 → Kraken fallback and breaker opening) | **9/9 pass** |
@@ -74,7 +76,7 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 ```bash
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
-npm test             # 162 tests
+npm test             # 172 tests
 npm run audit        # 23-step UI audit (jsdom walk)
 npm run soak         # 30× soak: tests + audit, API burst, static assets, memory (CI runs 3×)
 npm run lint         # syntax check
@@ -84,7 +86,7 @@ docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 ## 7. Known limitations (honest fine print)
 
 - **Data** is delayed/indicative from unofficial keyless endpoints; Yahoo may throttle (429) — the app caches aggressively and falls back to labelled demo data.
-- **Market sessions** use regular exchange hours; **exchange holidays are not modelled** (weekends only).
+- **Market sessions** use regular exchange hours plus hard-coded **holiday and early-close calendars for 2026–2027** (NSE/BSE, NYSE/Nasdaq, LSE). Exchanges can add closures at short notice, and years beyond the covered window fall back to weekends only — the UI labels which applies.
 - **News sentiment** is a transparent keyword lexicon with negation handling — not an LLM, not a prediction.
 - **Price alerts** are evaluated in the open browser tab (every 60s); notifications require permission; alerts are a convenience, not a guaranteed service. **Suggested levels** come from the symbol's own technical levels (not a forecast), and the trigger history is local to the browser (capped at 60 entries).
 - **Portfolio FX** uses live rates when available, static fallbacks otherwise; mixing currencies is approximate.
@@ -93,8 +95,9 @@ docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 
 ## 8. Suggested next steps
 
-1. Exchange-holiday calendar (hard-coded per-market lists, still keyless).
-2. Alert history log + per-symbol alert suggestions from support/resistance levels.
-3. Watchlist comparison table (score/volatility/RSI side-by-side).
+1. ✅ Exchange-holiday calendar (hard-coded per-market lists, still keyless) — **shipped in v1.9.0**.
+2. ✅ Alert history log + per-symbol alert suggestions from support/resistance levels — **shipped in v1.8.0**.
+3. ✅ Watchlist comparison table (score/volatility/RSI side-by-side) — **shipped in v1.9.0**.
 4. Optional LLM summariser behind a user-supplied key (feature-flagged, never required).
 5. Playwright end-to-end suite against a real browser (the jsdom audit is the current substitute).
+6. Extend the holiday calendar to 2028+ (NYSE already publishes 2028; NSE/BSE publish each December).

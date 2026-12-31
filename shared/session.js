@@ -3,8 +3,11 @@
  *
  * Pure, timezone-aware, keyless: tells you whether each market is open right
  * now and how long until the next open/close, using the host's Intl timezone
- * database. Exchange holidays are NOT modelled (weekends only) — the UI says so.
+ * database plus the hard-coded exchange calendars in `holidays.js`
+ * (full-day closures and half days for 2026–2027; outside those years the
+ * clock falls back to weekends only and says so via `calendarCovered`).
  */
+import { holidayFor, halfDayFor, localDateStr, addDays, coversYear } from './holidays.js';
 
 /** Regular trading sessions (local wall-clock times). */
 export const SESSION_DEFS = {
@@ -116,24 +119,34 @@ export function sessionStatus(marketKey, now = new Date()) {
       inMinutes: null,
       nextChange: null,
       nextDay: null,
+      holiday: null,
+      earlyClose: false,
+      calendarCovered: true,
     };
   }
 
   const parts = zonedParts(date, def.tz);
+  const today = localDateStr(date, def.tz);
+  const holiday = today ? holidayFor(marketKey, today) : null;
+  const half = today ? halfDayFor(marketKey, today) : null;
   const openMin = parseHm(def.open);
-  const closeMin = parseHm(def.close);
+  const closeMin = half ? parseHm(half.close) : parseHm(def.close);
   const localTime = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
   const localDay = DAY_NAMES[parts.weekday];
-  const tradingDay = def.days.includes(parts.weekday);
+  const calendarCovered = today ? coversYear(Number(today.slice(0, 4))) : false;
+  const tradingDay = def.days.includes(parts.weekday) && !holiday;
 
   if (tradingDay && parts.minutes >= openMin && parts.minutes < closeMin) {
     const remaining = closeMin - parts.minutes;
+    const detail = half
+      ? `early close ${half.close} · ${formatDuration(remaining)} left`
+      : `closes in ${formatDuration(remaining)}`;
     return {
       market: marketKey,
       open: true,
       state: 'open',
-      label: 'Market open',
-      detail: `closes in ${formatDuration(remaining)}`,
+      label: half ? 'Market open (early close)' : 'Market open',
+      detail,
       tz: def.tz,
       tzLabel: def.tzLabel,
       localTime,
@@ -141,26 +154,37 @@ export function sessionStatus(marketKey, now = new Date()) {
       inMinutes: remaining,
       nextChange: 'close',
       nextDay: null,
+      holiday: null,
+      earlyClose: Boolean(half),
+      earlyCloseName: half?.name || null,
+      calendarCovered,
     };
   }
 
-  // Closed: when does it open again?
+  // Closed: when does it open again? (weekends AND holidays are skipped)
   let daysAhead = 0;
   let delta;
   if (tradingDay && parts.minutes < openMin) {
     delta = openMin - parts.minutes; // later today
   } else {
     daysAhead = 1;
-    while (!def.days.includes((parts.weekday + daysAhead) % 7)) daysAhead += 1;
+    for (;;) {
+      const weekday = (parts.weekday + daysAhead) % 7;
+      const dateStr = today ? addDays(today, daysAhead) : null;
+      const closed = !def.days.includes(weekday) || (dateStr ? Boolean(holidayFor(marketKey, dateStr)) : false);
+      if (!closed || daysAhead > 21) break;
+      daysAhead += 1;
+    }
     delta = daysAhead * 1440 - parts.minutes + openMin;
   }
 
+  const when = `opens in ${formatDuration(delta)}`;
   return {
     market: marketKey,
     open: false,
     state: 'closed',
-    label: 'Market closed',
-    detail: `opens in ${formatDuration(delta)}`,
+    label: holiday ? 'Market closed (holiday)' : 'Market closed',
+    detail: holiday ? `${holiday.name} · ${when}` : when,
     tz: def.tz,
     tzLabel: def.tzLabel,
     localTime,
@@ -168,6 +192,10 @@ export function sessionStatus(marketKey, now = new Date()) {
     inMinutes: delta,
     nextChange: 'open',
     nextDay: daysAhead > 0 ? DAY_NAMES[(parts.weekday + daysAhead) % 7] : null,
+    holiday: holiday?.name || null,
+    earlyClose: false,
+    earlyCloseName: null,
+    calendarCovered,
   };
 }
 
