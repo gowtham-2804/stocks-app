@@ -43,7 +43,9 @@ const summary = { runs: RUNS, testFails: 0, auditFails: 0, testTimes: [], auditT
 let firstFailures = [];
 
 for (let i = 1; i <= RUNS; i += 1) {
-  const tests = await run(process.execPath, ['--test', ...TEST_FILES]);
+  // Force the TAP reporter: Node 22 defaults to TAP but Node 24 defaults to
+  // the spec reporter ("ℹ tests 134"), which the parsing below would miss.
+  const tests = await run(process.execPath, ['--test', '--test-reporter=tap', ...TEST_FILES]);
   summary.testTimes.push(tests.ms);
   let testsOk = tests.code === 0 && /# fail 0/.test(tests.out);
   const m = tests.out.match(/# tests (\d+)/);
