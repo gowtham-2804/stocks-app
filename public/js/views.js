@@ -4,6 +4,7 @@
  */
 import { MARKETS, UNIVERSE, BENCHMARKS, COMMODITIES, getBenchmarks } from '../../shared/universe.js';
 import { distanceToTrigger, describeAlert } from './alerts.js';
+import { sessionStatus } from '../../shared/session.js';
 import {
   fmtPrice, fmtChange, fmtPct, fmtCompact, fmtVolume, fmtDateTime, fmtRelative, clamp, cx,
 } from '../../shared/format.js';
@@ -218,6 +219,7 @@ export function renderMarketView(state, marketKey) {
         </div>
       </div>
       <div class="view-tools">
+        ${sessionBadge(marketKey)}
         <span class="src ${liveCount === total ? 'src-live' : 'src-demo'}" title="Data source">${sourceLabel}</span>
         <label class="sort-label">Sort
           <select data-action="sort" data-market="${marketKey}">
@@ -283,6 +285,8 @@ export function renderDashboard(state) {
     </div>
 
     ${state.banner ? `<div class="banner ${state.banner.tone || 'info'}">${state.banner.html}</div>` : ''}
+
+    ${renderSessionStrip()}
 
     <div class="dash-grid">
       <section class="panel regime-panel">
@@ -392,6 +396,7 @@ export function renderCryptoView(state) {
         </div>
       </div>
       <div class="view-tools">
+        ${sessionBadge('crypto')}
         <span class="src ${live ? 'src-live' : 'src-demo'}" title="${esc(crypto.source || '')}">${live ? `Live · ${esc(crypto.source || '')}` : 'Demo · upgrading…'}</span>
       </div>
     </div>
@@ -693,6 +698,28 @@ export function renderPortfolioView(state) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Market session badges                                               */
+/* ------------------------------------------------------------------ */
+
+/** "🟢 Market open · closes in 5h 48m" pill for one market. */
+export function sessionBadge(marketKey, now = Date.now()) {
+  const s = sessionStatus(marketKey, new Date(now));
+  if (!s) return '';
+  return `<span class="session-badge ${s.open ? 'open' : 'closed'}" title="${esc(s.label)} · local time ${esc(s.localTime)} ${esc(s.localDay)} (${esc(s.tzLabel)})">${s.open ? '🟢' : '🔴'} ${esc(s.label)} · ${esc(s.detail)}</span>`;
+}
+
+/** Strip of session pills for every market (dashboard). */
+export function renderSessionStrip(now = Date.now()) {
+  const keys = ['india', 'us', 'uk', 'crypto'];
+  const open = keys.filter((k) => sessionStatus(k, new Date(now))?.open).length;
+  return `<div class="session-strip">
+    <span class="session-strip-label">Market sessions</span>
+    ${keys.map((k) => sessionBadge(k, now)).join('')}
+    <span class="muted small">${open} of ${keys.length} open now · exchange holidays not modelled</span>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ */
 /* Market stats: breadth, avg AI score, top movers                     */
 /* ------------------------------------------------------------------ */
 
@@ -819,7 +846,12 @@ export function renderAlertsView(state) {
           <p class="view-sub">Set a target price and get notified when it is hit. Alerts run entirely in your browser and are checked every time prices refresh (every 60s while the app is open). No account, no server, no keys.</p>
         </div>
       </div>
-      <div class="view-tools"><span class="muted">Stored locally (localStorage)</span></div>
+      <div class="view-tools">
+        <span class="muted">Stored locally (localStorage)</span>
+        ${typeof Notification !== 'undefined'
+          ? `<button class="btn" data-action="enable-notifications" ${Notification.permission === 'denied' ? 'disabled title="Notifications are blocked in this browser"' : ''}>${Notification.permission === 'granted' ? '🔔 Notifications on' : '🔔 Enable browser notifications'}</button>`
+          : `<span class="muted small">Browser notifications not available here — in-app toasts still fire while the tab is open</span>`}
+      </div>
     </div>
 
     <section class="panel">

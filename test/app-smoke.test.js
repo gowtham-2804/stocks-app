@@ -96,6 +96,9 @@ test('app boots, renders the dashboard and loads data from the API', async () =>
   await import('../public/js/app.js');
   // wait for initial render + dashboard quotes
   await waitFor(() => win.document.getElementById('main').innerHTML.includes('Market Dashboard'), 'dashboard render');
+  // market session strip renders with one badge per market
+  assert.ok(win.document.getElementById('main').innerHTML.includes('Market sessions'), 'session strip on dashboard');
+  assert.equal((win.document.getElementById('main').innerHTML.match(/session-badge/g) || []).length, 4, 'four market badges');
   await waitFor(() => win.document.getElementById('main').innerHTML.includes('Nifty 50'), 'benchmark data load');
 
   // equity universes are preloaded in the background so Top Picks fill with real stocks
@@ -231,6 +234,46 @@ test('search returns local results immediately and opens a drawer', async () => 
   await waitFor(() => win.document.getElementById('drawer').innerHTML.includes('AI Verdict'), 'search opens drawer');
   assert.ok(win.document.getElementById('drawer').innerHTML.includes('RELIANCE'));
   win.document.getElementById('drawer').querySelector('[data-action="drawer-close"]').click();
+});
+
+test('drawer shows live related news with a sentiment mood', async () => {
+  const now = Date.now();
+  const items = [
+    { title: 'Shares surge on strong earnings', publisher: 'TestWire', link: 'https://example.com/a', publishedAt: now - 3_600_000, type: 'STORY', thumbnail: 'https://media.example.com/1.jpg', relatedTickers: ['RELIANCE.NS'] },
+    { title: 'Stock rallies to record high', publisher: 'TestWire', link: 'https://example.com/b', publishedAt: now - 7_200_000, type: 'STORY', thumbnail: null, relatedTickers: [] },
+    { title: 'Regulator launches probe', publisher: 'TestWire', link: 'https://example.com/c', publishedAt: now - 10_800_000, type: 'STORY', thumbnail: null, relatedTickers: [] },
+    { title: 'Profit warning rattles investors', publisher: 'TestWire', link: 'https://example.com/d', publishedAt: now - 14_400_000, type: 'STORY', thumbnail: null, relatedTickers: [] },
+  ];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : String(input);
+    if (url.includes('/api/news/')) {
+      return new Response(JSON.stringify({ items, live: true, source: 'Yahoo Finance', query: 'TEST', time: Date.now() }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return previousFetch(input, init);
+  };
+  try {
+    win.StockPilot.setView('india');
+    await waitFor(() => win.document.querySelector('#main [data-action="open"][data-symbol]'), 'india cards');
+    win.document.querySelector('#main [data-action="open"][data-symbol]').click();
+    await waitFor(() => win.document.getElementById('drawer').innerHTML.includes('News mood:'), 'news mood rendered');
+
+    const html = win.document.getElementById('drawer').innerHTML;
+    assert.ok(html.includes('News mood: Positive'), 'overall mood is positive');
+    assert.ok(html.includes('2 bullish') && html.includes('2 bearish'), 'bullish/bearish counts');
+    assert.ok(html.includes('news-item'), 'headline rows rendered');
+    assert.ok(html.includes('news-thumb'), 'thumbnail rendered');
+    assert.ok(html.includes('rel="noopener noreferrer"'), 'external links hardened');
+    assert.ok(html.includes('sent-dot bullish') && html.includes('sent-dot bearish'), 'per-headline tone dots');
+    assert.ok(html.includes('Regulator launches probe'), 'headline text rendered');
+    assert.ok(!html.includes('undefined') && !html.includes('NaN'), 'no leaked values');
+    win.StockPilot.closeDrawer();
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
 
 test('alerts tab: add an alert, trigger it, show a toast, delete it', async () => {
