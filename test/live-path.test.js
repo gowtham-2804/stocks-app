@@ -139,6 +139,24 @@ const COINGECKO_MARKETS_FIXTURE = [
     ath: 4800,
     sparkline_in_7d: { price: [3450, 3500, 3550] },
   },
+  {
+    id: 'pepe',
+    symbol: 'pepe',
+    name: 'Pepe',
+    image: 'https://assets.coingecko.com/pepe.png',
+    current_price: 0.00001234,
+    market_cap: 5200000000,
+    market_cap_rank: 20,
+    total_volume: 1200000000,
+    high_24h: 0.0000131,
+    low_24h: 0.0000118,
+    price_change_24h: 0.00000042,
+    price_change_percentage_24h: 3.5,
+    price_change_percentage_1h_in_currency: 0.2,
+    price_change_percentage_7d_in_currency: 8.1,
+    ath: 0.00001782,
+    sparkline_in_7d: { price: [0.0000118, 0.0000121, 0.00001234] },
+  },
 ];
 
 const COINGECKO_HISTORY_FIXTURE = {
@@ -259,12 +277,20 @@ test('live crypto markets: CoinGecko payload → normalised coins', async () => 
   assert.equal(status, 200);
   assert.equal(body.live, true);
   assert.equal(body.source, 'CoinGecko (keyless)');
-  assert.equal(body.coins.length, 2);
+  assert.equal(body.coins.length, 3);
   const btc = body.coins.find((c) => c.id === 'bitcoin');
   assert.equal(btc.price, 65000);
   assert.equal(btc.symbol_yahoo, 'BTC-USD');
   assert.equal(btc.changePct24h, 1.88);
   assert.deepEqual(btc.sparkline, [64000, 64500, 65000]);
+  // Regression: sub-cent coins (PEPE ~ $0.00001) must survive price rounding.
+  const pepe = body.coins.find((c) => c.id === 'pepe');
+  assert.ok(pepe.price > 0, 'sub-cent price must not round to 0');
+  assert.ok(pepe.price < 0.0001, 'price stays sub-cent');
+  assert.ok(pepe.high24h > pepe.low24h && pepe.low24h > 0, '24h range keeps precision');
+  assert.ok(pepe.ath > pepe.price, 'ath keeps precision');
+  assert.ok(pepe.sparkline.every((v) => v > 0), 'sparkline must not be all zeros');
+  assert.ok(Math.abs(pepe.sparkline[2] - pepe.price) < 1e-8, 'sparkline ends at the price');
 });
 
 test('live crypto history: CoinGecko market_chart → candles', async () => {

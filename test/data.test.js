@@ -83,6 +83,25 @@ test('demoCryptoMarkets: mirrors the CoinGecko trimmed shape', () => {
   assert.ok(coins.every((c) => c.live === false && c.source === 'demo'));
 });
 
+test('demoCryptoMarkets: sub-cent coins keep usable prices, ranges and sparklines', () => {
+  const coins = demoCryptoMarkets();
+  const tiny = coins.filter((c) => c.price > 0 && c.price < 0.01);
+  assert.ok(tiny.length >= 2, 'universe has sub-cent coins (pepe, shiba-inu)');
+  for (const c of tiny) {
+    assert.ok(c.price > 0, `${c.id} price must not round to 0`);
+    assert.ok(c.high24h > c.low24h && c.low24h > 0, `${c.id} 24h range must be positive`);
+    assert.ok(c.ath > c.price, `${c.id} ath must keep precision`);
+    assert.equal(c.sparkline.length, 168);
+    assert.ok(c.sparkline.every((v) => v > 0), `${c.id} sparkline must not be all zeros`);
+    assert.ok(Math.abs(c.sparkline[167] - c.price) < c.price * 0.05, `${c.id} sparkline ends near price`);
+  }
+  const q = demoQuote('PEPE-USD', { range: '1y' });
+  assert.ok(q.price > 0 && q.price < 0.001, 'demoQuote keeps PEPE price precision');
+  assert.ok(q.dayHigh >= q.price, 'dayHigh above price');
+  assert.ok(q.dayLow > 0 && q.dayLow <= q.price, 'dayLow positive and below price');
+  assert.ok(q.candles.every((bar) => bar.c > 0 && bar.h > 0 && bar.l > 0), 'candles keep precision');
+});
+
 /* ------------------------------------------------------------------ */
 /* Yahoo parsing                                                       */
 /* ------------------------------------------------------------------ */

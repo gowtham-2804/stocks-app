@@ -1,8 +1,5 @@
 name: CI
 
-permissions:
-  contents: write
-
 on:
   push:
     branches: [main]
@@ -32,15 +29,7 @@ jobs:
           done
 
       - name: Run tests
-        run: |
-          set +e
-          node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
-          code=$?
-          if [ $code -ne 0 ]; then
-            echo "aW1wb3J0IHN5cwpsaW5lcyA9IG9wZW4oJy90bXAvdGVzdC1vdXRwdXQudHh0JykucmVhZCgpLnNwbGl0bGluZXMoKQpibG9ja3MgPSBbXQppID0gMAp3aGlsZSBpIDwgbGVuKGxpbmVzKSBhbmQgbGVuKGJsb2NrcykgPCAyOgogICAgaWYgbGluZXNbaV0uc3RhcnRzd2l0aCgnbm90IG9rICcpOgogICAgICAgIGJsb2NrID0gW2xpbmVzW2ldLnN0cmlwKCldCiAgICAgICAgaSArPSAxCiAgICAgICAgd2hpbGUgaSA8IGxlbihsaW5lcykgYW5kIG5vdCBsaW5lc1tpXS5zdGFydHN3aXRoKCdvayAnKSBhbmQgbm90IGxpbmVzW2ldLnN0YXJ0c3dpdGgoJ25vdCBvayAnKToKICAgICAgICAgICAgYmxvY2suYXBwZW5kKGxpbmVzW2ldLnN0cmlwKCkpCiAgICAgICAgICAgIGlmIGxpbmVzW2ldLnN0cmlwKCkgPT0gJy4uLic6CiAgICAgICAgICAgICAgICBicmVhawogICAgICAgICAgICBpICs9IDEKICAgICAgICBibG9ja3MuYXBwZW5kKGJsb2NrKQogICAgaSArPSAxCmVtaXR0ZWQgPSAwCmZvciBiIGluIGJsb2NrczoKICAgIGZvciBzdGFydCBpbiByYW5nZSgwLCBsZW4oYiksIDUpOgogICAgICAgIG1zZyA9ICcgfCAnLmpvaW4oeCBmb3IgeCBpbiBiW3N0YXJ0OnN0YXJ0ICsgNV0gaWYgeCkKICAgICAgICBpZiBub3QgbXNnOgogICAgICAgICAgICBjb250aW51ZQogICAgICAgIHByaW50KGYnOjplcnJvcjo6e21zZ30nKQogICAgICAgIGVtaXR0ZWQgKz0gMQogICAgICAgIGlmIGVtaXR0ZWQgPj0gOToKICAgICAgICAgICAgcmFpc2UgU3lzdGVtRXhpdAo=" | base64 -d > /tmp/diag.py
-            python3 /tmp/diag.py
-          fi
-          exit $code
+        run: node --test --test-force-exit test/*.test.js
 
       - name: UI audit (jsdom walk of every tab + interaction)
         run: node scripts/audit.js

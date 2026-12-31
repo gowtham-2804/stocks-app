@@ -136,6 +136,24 @@ export function toPounds(price, currency) {
   return isPence(currency) ? Number(price) / 100 : Number(price);
 }
 
+/**
+ * Round a traded price without collapsing sub-cent coins to zero.
+ *
+ * Values >= $1 round to 4 decimals (same as before); smaller values keep
+ * 4 significant digits, so PEPE at $0.00001234 stays $0.00001234 instead of
+ * rounding to 0. This must be used everywhere a price/OHLC value is rounded:
+ * a zero price breaks `price > 0` checks, the AI engine and the UI.
+ */
+export function roundPrice(v) {
+  if (v == null) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  const abs = Math.abs(n);
+  if (abs === 0 || abs >= 1) return Math.round(n * 1e4) / 1e4;
+  const decimals = Math.min(12, Math.ceil(-Math.log10(abs)) + 4);
+  return Number(n.toFixed(decimals));
+}
+
 export function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v));
 }
