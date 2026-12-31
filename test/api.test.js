@@ -23,6 +23,38 @@ async function get(path) {
   return { status: res.status, body, headers: res.headers };
 }
 
+test('security headers are set on responses', async () => {
+  const res = await fetch(`${base}/api/health`);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res.headers.get('x-powered-by'), null);
+});
+
+test('unknown API routes return JSON 404, not the HTML shell', async () => {
+  const res = await fetch(`${base}/api/definitely-not-a-route`);
+  assert.equal(res.status, 404);
+  const body = await res.json();
+  assert.equal(body.error, 'Not found');
+  const html = await res.text().catch(() => '');
+  assert.ok(!html.includes('<html'), 'not an HTML response');
+  // non-API unknown paths still fall back to the SPA shell
+  const page = await fetch(`${base}/some/deep/link`);
+  assert.equal(page.status, 200);
+  assert.ok((await page.text()).includes('<div id="app">'), 'SPA fallback works');
+});
+
+test('malformed JSON body gets a friendly 400', async () => {
+  const res = await fetch(`${base}/api/refresh`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{"broken": ',
+  });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(body.error, 'Invalid JSON body');
+});
+
 test('GET /api/health reports providers and mode', async () => {
   const { status, body } = await get('/api/health');
   assert.equal(status, 200);

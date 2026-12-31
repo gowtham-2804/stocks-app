@@ -21,6 +21,12 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 
 ---
 
+## Manager review brief
+
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (114 tests · 22-step UI audit · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+
+---
+
 ## Quick start
 
 ```bash
@@ -32,7 +38,9 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 111 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 114 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm run audit   # 22-step UI audit: boots the real app in jsdom and walks every tab + interaction
+npm run lint    # syntax-check every JS file
 npm run dev     # auto-restart on file changes
 ```
 
@@ -154,7 +162,8 @@ stocks-app/
 │       ├── chime.js          opt-in WebAudio alert chime (two notes, no files)
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     111 node:test suites (engine, data, API, session, csv, jsdom UI smoke, features)
+├── test/                     114 node:test suites (engine, data, API, session, csv, jsdom UI smoke, features)
+├── scripts/audit.js          22-step end-to-end UI audit (jsdom walk of every tab + interaction)
 └── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
 ```
 
@@ -173,9 +182,11 @@ npm test
 - **API**: every endpoint against a live ephemeral server, batch dedupe, bad-input rejection, caching, static assets, CORS.
 - **UI smoke**: boots the real `app.js` in jsdom against the real API — dashboard, all tabs, AI Picks, portfolio form, detail drawer (chart + AI verdict + trade plan + news panel), search, watchlist persistence, alerts (add → trigger → toast → delete) and backup export/import through the UI.
 - **Features** (`test/features.test.js`): news parsing from a Yahoo search fixture, sentiment scoring (positive/negative/negated headlines, summary labels), alert validation/threshold/one-shot triggering/distance/sanitising, backup round-trip and rejection of non-backup files, top-mover ordering, movers excluding indices, market/crypto stat strips, session badges on every view, alerts view (active + triggered + empty states), backup controls on the portfolio view.
+- **Server hardening**: security headers (`nosniff`, referrer policy), JSON 404 for unknown API routes (SPA fallback preserved for the app shell), friendly `400 Invalid JSON body` on malformed JSON, real port logging, graceful SIGINT/SIGTERM shutdown.
 - **CSV** (`test/csv.test.js`): cell quoting, formula-injection guard (text `-cmd` prefixed, negative numbers left numeric), CRLF output, portfolio rows with FX conversion + weights + TOTAL row, avgCost fallback, watchlist rows/markets, dated filename sanitisation.
 - **Sessions** (`test/session.test.js`): timezone-aware open/closed status and countdowns for NSE/BSE (IST), NYSE/NASDAQ (ET, incl. DST), LSE (GMT/BST), weekend rollover to Monday, 24/7 crypto, duration formatting, invalid input.
 - **PWA**: manifest + both SVG icons are served and linked from the app shell; `/sw.js` is served and every one of its 21 precache URLs returns 200 (and every browser module is in the list).
+- **UI audit** (`npm run audit`, also in CI): boots the real `app.js` in jsdom against the real API and walks every tab plus search (incl. empty-symbol Enter), card click, keyboard activation, sort, picks filter, star toggle, holdings, cash, alerts (add/trigger/toast/chime/remove), backup reject + restore, CSV + backup downloads and refresh — failing on any leaked `undefined`/`NaN`, timeout or collected error.
 
 ## Notes & limits (honest fine print)
 
