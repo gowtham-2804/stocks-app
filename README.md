@@ -23,7 +23,7 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 
 ## Manager review brief
 
-A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (114 tests · 22-step UI audit · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (123 tests · 22-step UI audit · 30× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
 
 ---
 
@@ -38,7 +38,8 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 114 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 123 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm run soak    # 30x soak: full tests + UI audit each run, 340-request API burst, static assets, memory
 npm run audit   # 22-step UI audit: boots the real app in jsdom and walks every tab + interaction
 npm run lint    # syntax-check every JS file
 npm run dev     # auto-restart on file changes
@@ -162,9 +163,11 @@ stocks-app/
 │       ├── chime.js          opt-in WebAudio alert chime (two notes, no files)
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     114 node:test suites (engine, data, API, session, csv, jsdom UI smoke, features)
+├── test/                     123 node:test suites (engine, data, API, live-path, session, csv, jsdom UI smoke, features)
 ├── scripts/audit.js          22-step end-to-end UI audit (jsdom walk of every tab + interaction)
-└── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
+├── scripts/soak.js           soak runner: N× tests + audit, API concurrency burst, static assets, memory
+├── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
+└── docs/REVIEW.md            manager review brief: features, architecture, quality evidence, limits
 ```
 
 ## Adding more tickers
@@ -186,6 +189,8 @@ npm test
 - **CSV** (`test/csv.test.js`): cell quoting, formula-injection guard (text `-cmd` prefixed, negative numbers left numeric), CRLF output, portfolio rows with FX conversion + weights + TOTAL row, avgCost fallback, watchlist rows/markets, dated filename sanitisation.
 - **Sessions** (`test/session.test.js`): timezone-aware open/closed status and countdowns for NSE/BSE (IST), NYSE/NASDAQ (ET, incl. DST), LSE (GMT/BST), weekend rollover to Monday, 24/7 crypto, duration formatting, invalid input.
 - **PWA**: manifest + both SVG icons are served and linked from the app shell; `/sw.js` is served and every one of its 21 precache URLs returns 200 (and every browser module is in the list).
+- **Live provider paths** (`test/live-path.test.js`): stubs `fetch` with realistic Yahoo chart/search/news, CoinGecko markets/history and Kraken payloads and drives the real API end-to-end — live quote/batch/search/news/crypto/history, `mode: live` health, CoinGecko 429 → Kraken fallback, all-providers-down demo fallback, and breaker opening after 3 failures. This covers the code path the offline sandbox soak cannot reach.
+- **Soak** (`npm run soak`, 30× locally / 3× in CI): repeats the full test suite + UI audit, checks every `index.html` ref and manifest icon returns 200, bursts 340 API requests at 24-way concurrency (all statuses correct, 0 5xx, p50 ≈ 35 ms), and samples server memory.
 - **UI audit** (`npm run audit`, also in CI): boots the real `app.js` in jsdom against the real API and walks every tab plus search (incl. empty-symbol Enter), card click, keyboard activation, sort, picks filter, star toggle, holdings, cash, alerts (add/trigger/toast/chime/remove), backup reject + restore, CSV + backup downloads and refresh — failing on any leaked `undefined`/`NaN`, timeout or collected error.
 
 ## Notes & limits (honest fine print)

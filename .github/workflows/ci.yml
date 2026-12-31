@@ -34,6 +34,9 @@ jobs:
       - name: UI audit (jsdom walk of every tab + interaction)
         run: node scripts/audit.js
 
+      - name: Soak (3x tests + audit, API concurrency burst, static assets, memory)
+        run: node scripts/soak.js 3
+
   docker:
     runs-on: ubuntu-latest
     needs: test
