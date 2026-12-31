@@ -4,6 +4,7 @@
  */
 import { MARKETS, UNIVERSE, BENCHMARKS, COMMODITIES, getBenchmarks } from '../../shared/universe.js';
 import { distanceToTrigger, describeAlert } from './alerts.js';
+import { portfolioRisk, RISK_FREE_PCT } from './risk.js';
 import { sessionStatus } from '../../shared/session.js';
 import {
   fmtPrice, fmtChange, fmtPct, fmtCompact, fmtVolume, fmtDateTime, fmtRelative, clamp, cx,
@@ -594,6 +595,7 @@ export function renderPortfolioView(state) {
   const sellRows = rows.filter((r) => r.a && r.a.score < 43);
   const buyRows = rows.filter((r) => r.a && r.a.score >= 58);
   const cash = Number(state.cash) || 0;
+  const risk = portfolioRisk(rows.map((r) => ({ symbol: r.symbol, usd: r.usd, a: r.a, q: r.q })));
 
   const review = [];
   if (!rows.length) review.push('Add a holding to see your portfolio\'s AI review.');
@@ -605,6 +607,12 @@ export function renderPortfolioView(state) {
     const avgVol = scored.length ? scored.reduce((s, r) => s + (r.a.indicators.volatility || 0), 0) / scored.length : null;
     if (avgVol != null && avgVol > 30) review.push(`Average annualised volatility is ${avgVol.toFixed(0)}% — consider adding lower-volatility or defensive exposure.`);
     if (cash > 0 && state.regime?.riskOn) review.push(`Market mood is ${state.regime.label}; you have $${cash.toLocaleString()} idle — top Buy setups are listed in AI Picks.`);
+    if (risk.volatility != null && risk.volatility > 30) {
+      review.push(`Portfolio volatility is ${risk.volatility.toFixed(0)}% annualised (weighted) — ${risk.riskLabel.toLowerCase()} risk; the biggest contributor is ${risk.contributions[0]?.symbol || 'n/a'} at ${(risk.contributions[0]?.contributionPct || 0).toFixed(0)}% of it.`);
+    }
+    if (risk.holdings >= 3 && risk.effectiveHoldings < 3) {
+      review.push(`Effective holdings is only ${risk.effectiveHoldings.toFixed(1)} across ${risk.holdings} positions — the portfolio behaves like fewer, more concentrated bets.`);
+    }
   }
 
   const options = ['india', 'us', 'uk', 'crypto']
@@ -694,6 +702,28 @@ export function renderPortfolioView(state) {
         </table>
       </div>
     </section>
+    <section class="panel risk-panel">
+      <div class="panel-head"><h3>Portfolio risk</h3><span class="muted">weighted from each holding's own analysis · ${risk.coverage}/${risk.holdings} holdings with data</span></div>
+      <div class="summary-grid">
+        <div class="panel stat"><span>Volatility (annualised)</span><b>${risk.volatility != null ? `${risk.volatility.toFixed(1)}%` : '—'}</b><small>${esc(risk.riskLabel)} risk</small></div>
+        <div class="panel stat"><span>Max drawdown</span><b>${risk.maxDrawdown != null ? `−${risk.maxDrawdown.toFixed(1)}%` : '—'}</b><small>weighted, trailing 12m</small></div>
+        <div class="panel stat"><span>Sharpe (1y proxy)</span><b>${risk.sharpe != null ? risk.sharpe.toFixed(2) : '—'}</b><small>${risk.return1y != null ? `${risk.return1y >= 0 ? '+' : '−'}${Math.abs(risk.return1y).toFixed(1)}% return` : 'need 1y of history'} − ${RISK_FREE_PCT}% cash ÷ vol</small></div>
+        <div class="panel stat"><span>Effective holdings</span><b>${risk.effectiveHoldings ? risk.effectiveHoldings.toFixed(1) : '—'}</b><small>of ${risk.holdings} · diversification</small></div>
+      </div>
+      ${risk.contributions.some((c) => c.contributionPct > 0) ? `<div class="table-wrap">
+        <table class="data-table risk-table">
+          <thead><tr><th>Holding</th><th class="num">Weight</th><th class="num">Volatility</th><th class="num">Share of risk</th></tr></thead>
+          <tbody>${risk.contributions.map((c) => `<tr>
+            <td><b>${esc(c.symbol)}</b></td>
+            <td class="num">${c.weight.toFixed(1)}%</td>
+            <td class="num">${c.vol != null ? `${c.vol.toFixed(1)}%` : '—'}</td>
+            <td><div class="weight-cell"><div class="score-bar"><i style="width:${Math.min(100, c.contributionPct)}%" class="${c.contributionPct > 50 ? 'sb-bad' : c.contributionPct > 30 ? 'sb-mid' : 'sb-good'}"></i></div><small>${c.contributionPct.toFixed(0)}%</small></div></td>
+          </tr>`).join('')}</tbody>
+        </table>
+      </div>` : ''}
+      <p class="disclaimer">Risk figures are weighted averages of the holdings' own volatility and drawdown — correlation between holdings is not modelled, so treat them as a quick read-out rather than a VaR model.</p>
+    </section>
+
     <section class="panel">
       <div class="panel-head"><h3>AI Portfolio Review</h3><span class="muted">generated locally from each holding's technical analysis</span></div>
       <ul class="review-list">${review.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>

@@ -264,6 +264,15 @@ await step('portfolio: add holding + set cash', async () => {
   await waitFor(() => win.StockPilot.state.portfolio.some((h) => h.symbol === 'RELIANCE.NS'), 'holding added');
   assertNoLeaks('portfolio after holding', main());
 
+  // portfolio risk panel: renders from the holding's own analysis, no NaN
+  await waitFor(() => main().includes('Portfolio risk'), 'portfolio risk panel');
+  const riskPanel = main().slice(main().indexOf('Portfolio risk'));
+  if (!riskPanel.includes('Volatility (annualised)') || !riskPanel.includes('Effective holdings')) {
+    throw new Error('portfolio risk panel is missing its stat tiles');
+  }
+  if (!riskPanel.includes('Sharpe (1y proxy)')) throw new Error('portfolio risk panel is missing the Sharpe tile');
+  if (/NaN|undefined/.test(riskPanel.slice(0, 1200))) throw new Error('portfolio risk panel leaked NaN/undefined');
+
   const cashForm = win.document.querySelector('form[data-form="set-cash"]');
   if (cashForm) {
     field(cashForm, 'cash').value = '5000';

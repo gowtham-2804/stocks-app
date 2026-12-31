@@ -10,7 +10,7 @@
  * Bump VERSION whenever the shell changes to invalidate old caches.
  */
 
-const VERSION = 'sp-shell-v1';
+const VERSION = 'sp-shell-v2';
 const SHELL_CACHE = `sp-${VERSION}`;
 const SHELL = [
   '/',
@@ -28,6 +28,7 @@ const SHELL = [
   '/js/chime.js',
   '/js/csv.js',
   '/js/drawer.js',
+  '/js/risk.js',
   '/js/sentiment.js',
   '/js/views.js',
   '/shared/format.js',

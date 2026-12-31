@@ -1,7 +1,12 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import app from '../server.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let server;
 let base;
@@ -169,8 +174,14 @@ test('GET /sw.js serves the offline app shell and its precache list is valid', a
     const r = await fetch(base + url);
     assert.equal(r.status, 200, `precached shell asset ${url}`);
   }
-  // every browser module the app imports is in the precache list
-  for (const mod of ['app.js', 'api.js', 'views.js', 'drawer.js', 'csv.js', 'chime.js', 'sentiment.js', 'alerts.js', 'backup.js', 'chart.js', 'ai-engine.js']) {
+  // every browser module in public/js must be precached, or the offline shell
+  // breaks as soon as a new module is added
+  const modules = fs
+    .readdirSync(path.join(__dirname, '../public/js'))
+    .filter((f) => f.endsWith('.js'))
+    .sort();
+  assert.ok(modules.length >= 11, 'found the browser modules');
+  for (const mod of modules) {
     assert.ok(urls.includes(`/js/${mod}`), `precaches /js/${mod}`);
   }
 });

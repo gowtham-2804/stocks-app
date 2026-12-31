@@ -5,6 +5,35 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.6.0] — 2026-12-31
+
+### Added — portfolio risk panel
+
+- **Portfolio risk** (`public/js/risk.js` + a new panel on the Portfolio tab):
+  - **Volatility (annualised)** — USD-weighted average of each holding's own
+    volatility, with a Low / Moderate / High / Very high label and a 0–100 risk score.
+  - **Max drawdown** — weighted average of each holding's trailing 12-month drawdown.
+  - **Sharpe (1y proxy)** — `(weighted 1-year return − 4.5% cash) ÷ volatility`,
+    with the 1-year return taken from each holding's own analysis (falling back to
+    its candles).
+  - **Effective holdings** — inverse Herfindahl (`1 / Σ w²`), so a concentrated
+    book shows up as a small number of "real" positions.
+  - **Share of risk** — per-holding contribution to portfolio volatility (sums to 100).
+  - Two new AI-review bullets: high portfolio volatility (with the biggest risk
+    contributor) and low effective holdings.
+- The panel states its own limit: these are weighted averages, **correlation
+  between holdings is not modelled** — a quick read-out, not a VaR model.
+- **`test/risk.test.js`** (11 tests): empty portfolio, single holding, USD weighting,
+  inverse-Herfindahl, holdings without history, zero/negative USD rows, Sharpe edge
+  cases, candle fallback, risk labels/scores, `trailingReturn()`, and an
+  end-to-end run over real demo quotes + analyses.
+- **UI audit** now asserts the risk panel renders (tiles + no `NaN`/`undefined`).
+- **Service worker** precaches `/js/risk.js` (`sp-shell-v1` → `sp-shell-v2`), and the
+  SW test now enumerates *every* file in `public/js` so a new module can never be
+  forgotten again.
+
+---
+
 ## [1.5.0] — 2026-12-31
 
 ### Fixed — robustness against degenerate market data
@@ -191,6 +220,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.6.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.0
 [1.5.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.5.0
 [1.4.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.4.1
 [1.4.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.4.0
