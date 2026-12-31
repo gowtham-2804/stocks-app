@@ -251,6 +251,15 @@ await step('watchlist star toggle persists', async () => {
   // restore
   win.document.querySelector(`#main .star[data-symbol="${symbol}"]`).click();
   await sleep(80);
+
+  // the watchlist tab compares every saved symbol side by side
+  tab('watchlist');
+  await waitFor(() => main().includes('Side-by-side comparison'), 'watchlist comparison table');
+  const cmp = main().slice(main().indexOf('Side-by-side comparison'));
+  if (!cmp.includes('compare-table')) throw new Error('comparison table markup missing');
+  if (!cmp.includes('cmp-best')) throw new Error('no best-in-column highlight');
+  if (!/AI score/.test(cmp) || !/Volatility/.test(cmp)) throw new Error('comparison columns missing');
+  if (/NaN|undefined/.test(cmp.slice(0, 1200))) throw new Error('comparison table leaked NaN/undefined');
 });
 
 await step('portfolio: add holding + set cash', async () => {

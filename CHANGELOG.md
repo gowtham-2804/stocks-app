@@ -5,6 +5,59 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.9.0] — 2026-12-31
+
+### Added — exchange holiday calendar (removes the "holidays not modelled" caveat)
+
+`shared/holidays.js` holds hard-coded, keyless calendars for **NSE/BSE, NYSE/Nasdaq
+and LSE**, covering **2026 and 2027**, sourced from the exchanges' own notices
+(NSE circulars 172/2025 + 72260/2026 and 173/2026 + 179/2026, BSE notice
+20261222-8, NYSE *Holidays & Trading Hours*, LSE business-days calendar):
+
+- **Full-day closures**: India 16 (2026) / 10 (2027, incl. Diwali Laxmi Pujan
+  Muhurat trading), US 10 / 10 (with observed-date rules: Juneteenth and
+  Christmas move to the Friday before, Independence Day to the Monday after),
+  UK 8 / 8 (Christmas/Boxing Day substitutes on 27–28 Dec 2027).
+- **Half days**: LSE 12:30 (24 & 31 Dec), NYSE/Nasdaq 13:00 (day after
+  Thanksgiving, Christmas Eve) — the session now says
+  `early close 13:00 · 3h left` and labels the market `open (early close)`.
+- `sessionStatus()` gained `holiday`, `earlyClose`, `earlyCloseName` and
+  `calendarCovered`; the **next-open calculation skips weekends *and*
+  holidays** (e.g. after the 31 Dec 2026 US close the next open is Mon 4 Jan,
+  not Fri 1 Jan), and the dashboard strip shows the holiday name + whether the
+  calendar covers the year. Outside 2026–2027 it falls back to weekends only
+  and says so.
+- `holidayFor` / `halfDayFor` / `nextHoliday` / `localDateStr` / `addDays`
+  exported for reuse and tests.
+
+### Added — watchlist comparison table
+
+`public/js/compare.js` + a **Side-by-side comparison** panel on the Watchlist
+tab: every saved symbol in one table (price, AI score, verdict chip, RSI,
+volatility, 1-year return, 52-week range position) with the **best value in
+each column highlighted** (★). Symbols without an analysis are listed last and
+can never win a column; the panel only renders when at least two symbols have
+data.
+
+### Tests & guard rails
+
+- `test/session.test.js` 11 → 16 tests: calendar completeness (counts, unique
+  real dates, observed-date rules), `holidayFor`/`halfDayFor`/`nextHoliday`,
+  India holidays + next-open skipping a three-day cluster, US holidays + 13:00
+  early close, UK bank holidays + 12:30 half days, and the weekends-only
+  fallback outside the covered years.
+- **`test/compare.test.js`** (4 tests): score ordering, best-in-column flags,
+  symbols without analysis sorted last and never best, empty/junk input,
+  `comparableCount()`.
+- UI audit: the watchlist step now opens the Watchlist tab and asserts the
+  comparison table renders with highlights and no `NaN`/`undefined` — verified
+  it fails (22/23) when the panel is disabled.
+- Service worker precaches the two new modules, cache `sp-shell-v4` → `sp-shell-v5`.
+
+Total: **172 tests**, 23 audit steps.
+
+---
+
 ## [1.8.0] — 2026-12-31
 
 ### Added — suggested alert levels + trigger history
@@ -330,6 +383,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.9.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.9.0
 [1.8.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.8.0
 [1.7.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.7.0
 [1.6.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.1

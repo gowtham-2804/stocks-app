@@ -10,7 +10,7 @@
  * Bump VERSION whenever the shell changes to invalidate old caches.
  */
 
-const VERSION = 'sp-shell-v4';
+const VERSION = 'sp-shell-v5';
 const SHELL_CACHE = `sp-${VERSION}`;
 const SHELL = [
   '/',
@@ -26,12 +26,14 @@ const SHELL = [
   '/js/backup.js',
   '/js/chart.js',
   '/js/chime.js',
+  '/js/compare.js',
   '/js/csv.js',
   '/js/drawer.js',
   '/js/risk.js',
   '/js/sentiment.js',
   '/js/views.js',
   '/shared/format.js',
+  '/shared/holidays.js',
   '/shared/session.js',
   '/shared/universe.js',
   '/shared/yahoo.js',

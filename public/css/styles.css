@@ -642,6 +642,9 @@ select:focus { border-color: var(--blue); }
 .corr-chip { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .corr-pos { background: rgba(226, 90, 90, 0.65); }
 .corr-neg { background: rgba(64, 190, 130, 0.65); margin-left: 8px; }
+.compare-table td.cmp-best { font-weight: 700; color: var(--up); }
+.compare-table td.cmp-best::after { content: " ★"; font-size: 10px; }
+.session-badge.holiday { border-style: dashed; }
 .suggest-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
 .suggest-chip {
   display: inline-flex; align-items: center; gap: 6px;

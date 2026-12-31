@@ -5,6 +5,7 @@
 import { MARKETS, UNIVERSE, BENCHMARKS, COMMODITIES, getBenchmarks } from '../../shared/universe.js';
 import { distanceToTrigger, describeAlert } from './alerts.js';
 import { portfolioRisk, RISK_FREE_PCT } from './risk.js';
+import { compareRows, comparableCount } from './compare.js';
 import { sessionStatus } from '../../shared/session.js';
 import {
   fmtPrice, fmtChange, fmtPct, fmtCompact, fmtVolume, fmtDateTime, fmtRelative, clamp, cx,
@@ -532,6 +533,40 @@ export function renderPicksView(state) {
 /* Watchlist                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Side-by-side comparison of the watchlist: best-in-column cells are highlighted. */
+function watchlistComparison(state) {
+  const items = (state.watchlist || []).map((symbol) => ({
+    symbol,
+    quote: state.quotes.get(symbol),
+    analysis: state.analyses.get(symbol),
+  }));
+  const { rows, best } = compareRows(items);
+  if (comparableCount(rows) < 2) return '';
+  const cell = (value, symbol, key, text) => {
+    const isBest = symbol != null && best[key] === symbol;
+    return `<td class="num${isBest ? ' cmp-best' : ''}"${isBest ? ' title="best in this column"' : ''}>${text}</td>`;
+  };
+  return `<section class="panel compare-panel">
+        <div class="panel-head"><h3>Side-by-side comparison</h3><span class="muted">watchlist · best value in each column highlighted</span></div>
+        <div class="table-wrap">
+          <table class="data-table compare-table">
+            <thead><tr><th>Symbol</th><th class="num">Price</th><th class="num">AI score</th><th>Verdict</th><th class="num">RSI</th><th class="num">Volatility</th><th class="num">1y return</th><th class="num">52w range</th></tr></thead>
+            <tbody>${rows.map((r) => `<tr data-action="open" data-symbol="${esc(r.symbol)}">
+              <td><b>${esc(r.symbol)}</b><small class="muted"> ${esc(r.name)}</small></td>
+              <td class="num">${r.price != null ? fmtPrice(r.price, r.currency) : '—'}</td>
+              ${cell(r.score, r.score != null ? r.symbol : null, 'score', r.score != null ? r.score : '—')}
+              <td>${r.signal ? `<span class="chip chip-${esc(r.tone || 'hold')}">${esc(r.signal)}</span>` : '<span class="muted">—</span>'}</td>
+              ${cell(r.rsi, r.rsi != null ? r.symbol : null, 'rsi', r.rsi != null ? r.rsi.toFixed(0) : '—')}
+              ${cell(r.volatility, r.volatility != null ? r.symbol : null, 'volatility', r.volatility != null ? `${r.volatility.toFixed(1)}%` : '—')}
+              ${cell(r.return1y, r.return1y != null ? r.symbol : null, 'return1y', r.return1y != null ? `${r.return1y >= 0 ? '+' : '−'}${Math.abs(r.return1y).toFixed(1)}%` : '—')}
+              <td class="num">${r.rangePos52 != null ? `${r.rangePos52.toFixed(0)}%` : '—'}</td>
+            </tr>`).join('')}</tbody>
+          </table>
+        </div>
+        <p class="disclaimer">Scores, RSI, volatility, 1-year return and 52-week range position come from the same local AI engine as the cards. A high RSI is not automatically "better" — the highlight simply marks the highest value in the column.</p>
+      </section>`;
+}
+
 export function renderWatchlistView(state) {
   const list = state.watchlist;
   const items = list.map((symbol) => ({ symbol, quote: state.quotes.get(symbol), analysis: state.analyses.get(symbol) }));
@@ -551,7 +586,8 @@ export function renderWatchlistView(state) {
       </div>
     </div>
     ${items.length
-      ? `<div class="grid-cards">${items.map(({ quote, analysis }) => assetCard(quote, analysis, state)).join('')}</div>`
+      ? `<div class="grid-cards">${items.map(({ quote, analysis }) => assetCard(quote, analysis, state)).join('')}</div>
+      ${watchlistComparison(state)}`
       : `<section class="panel empty-panel">
           <div class="empty-emoji">☆</div>
           <h3>Your watchlist is empty</h3>
@@ -777,17 +813,25 @@ export function renderPortfolioView(state) {
 export function sessionBadge(marketKey, now = Date.now()) {
   const s = sessionStatus(marketKey, new Date(now));
   if (!s) return '';
-  return `<span class="session-badge ${s.open ? 'open' : 'closed'}" title="${esc(s.label)} · local time ${esc(s.localTime)} ${esc(s.localDay)} (${esc(s.tzLabel)})">${s.open ? '🟢' : '🔴'} ${esc(s.label)} · ${esc(s.detail)}</span>`;
+  const holiday = s.holiday ? ` · holiday: ${s.holiday}` : '';
+  const early = s.earlyClose ? ` · early close ${s.earlyCloseName || ''}` : '';
+  const title = `${s.label} · local time ${s.localTime} ${s.localDay} (${s.tzLabel})${holiday}${early}${s.calendarCovered ? '' : ' · holiday calendar not published for this year'}`;
+  return `<span class="session-badge ${s.open ? 'open' : 'closed'}${s.holiday ? ' holiday' : ''}" title="${esc(title)}">${s.open ? '🟢' : '🔴'} ${esc(s.label)} · ${esc(s.detail)}</span>`;
 }
 
 /** Strip of session pills for every market (dashboard). */
 export function renderSessionStrip(now = Date.now()) {
   const keys = ['india', 'us', 'uk', 'crypto'];
   const open = keys.filter((k) => sessionStatus(k, new Date(now))?.open).length;
+  const holidays = keys
+    .map((k) => sessionStatus(k, new Date(now)))
+    .filter((s) => s && s.holiday)
+    .map((s) => `${s.market}: ${s.holiday}`);
+  const covered = keys.every((k) => sessionStatus(k, new Date(now))?.calendarCovered !== false);
   return `<div class="session-strip">
     <span class="session-strip-label">Market sessions</span>
     ${keys.map((k) => sessionBadge(k, now)).join('')}
-    <span class="muted small">${open} of ${keys.length} open now · exchange holidays not modelled</span>
+    <span class="muted small">${open} of ${keys.length} open now · exchange holidays ${covered ? 'included (2026–2027 calendar)' : 'only partially covered'}${holidays.length ? ` · ${esc(holidays.join(' · '))}` : ''}</span>
   </div>`;
 }
 
