@@ -35,7 +35,17 @@ jobs:
         run: node scripts/audit.js
 
       - name: Soak (3x tests + audit, API concurrency burst, static assets, memory)
-        run: node scripts/soak.js 3
+        run: |
+          set -o pipefail
+          node scripts/soak.js 3 2>&1 | tee soak.log
+
+      - name: Upload soak log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: soak-log-node${{ matrix.node }}
+          path: soak.log
+          if-no-files-found: ignore
 
   docker:
     runs-on: ubuntu-latest
