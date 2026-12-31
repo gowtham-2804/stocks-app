@@ -42,6 +42,11 @@ Design notes:
 - **Market sessions**: instead of hunting for a keyless exchange-calendar API, the app uses the host's `Intl` timezone database with fixed regular sessions — NSE/BSE 09:15–15:30 `Asia/Kolkata`, NYSE/NASDAQ 09:30–16:00 `America/New_York`, LSE 08:00–16:30 `Europe/London`, crypto 24/7. DST is handled automatically by `Intl`; exchange holidays are not modelled (weekends only) and the UI says so.
 - **News sentiment**: a local keyword lexicon (`public/js/sentiment.js`) with negation handling ("did not surge" flips the sign) and multi-word phrases ("profit warning", "record high", "beat expectations"). No model, no key, fully deterministic and unit-tested.
 
+### Offline app shell & CSV (round 4 — still zero keys)
+
+- **Service worker** (`public/sw.js`): precaches the app shell (HTML, CSS, every JS module, shared modules, manifest, icons) and uses a **network-first** strategy for same-origin GETs, falling back to the cache when offline. `/api/*` is explicitly excluded so market data is never stale. Registration is guarded to `http(s)` origins and skipped silently where `navigator.serviceWorker` is missing (e.g. jsdom tests).
+- **CSV export** is generated client-side from the same normalised quotes/analyses used by the UI; no server endpoint, no key. FX conversion reuses the app's `toUsd` (live FX or static fallback rates).
+
 ### Endpoints that do NOT work keyless (excluded on purpose)
 
 | Endpoint | Why it's out |

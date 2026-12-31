@@ -6,10 +6,11 @@ import {
   createAlert, alertMet, evaluateAlerts, activeAlerts, distanceToTrigger, describeAlert, sanitizeAlerts,
 } from '../public/js/alerts.js';
 import { serializeBackup, parseBackup, backupFilename } from '../public/js/backup.js';
-import { topMovers, renderAlertsView, renderMarketView, renderPortfolioView, renderDashboard, renderCryptoView } from '../public/js/views.js';
+import { topMovers, renderAlertsView, renderMarketView, renderPortfolioView, renderWatchlistView, renderDashboard, renderCryptoView } from '../public/js/views.js';
 import { demoQuote, demoCryptoMarkets } from '../lib/demo.js';
 import { analyze } from '../public/js/ai-engine.js';
 import { scoreText, sentimentLabel, sentimentSummary } from '../public/js/sentiment.js';
+import { playChime, ALERT_SOUND_LS_KEY } from '../public/js/chime.js';
 
 /* ------------------------------------------------------------------ */
 /* News parsing (keyless Yahoo search news)                            */
@@ -343,6 +344,31 @@ test('views show market session badges (open/closed per market)', () => {
   const badges = (dash.match(/class="session-badge/g) || []).length;
   assert.equal(badges, 4, 'india, us, uk, crypto badges');
   assert.ok(!dash.includes('undefined'));
+});
+
+test('watchlist/portfolio views offer CSV export, hidden when empty', () => {
+  const state = buildState();
+  assert.ok(renderWatchlistView(state).includes('data-action="export-watchlist-csv"'));
+  assert.ok(renderPortfolioView(state).includes('data-action="export-portfolio-csv"'));
+  const empty = { ...state, watchlist: [], portfolio: [] };
+  assert.ok(!renderWatchlistView(empty).includes('export-watchlist-csv'));
+  assert.ok(!renderPortfolioView(empty).includes('export-portfolio-csv'));
+});
+
+test('alerts view exposes the chime toggle and reflects its state', () => {
+  const state = buildState();
+  const off = renderAlertsView({ ...state, sound: false });
+  assert.ok(off.includes('data-action="toggle-sound"'));
+  assert.ok(off.includes('Chime off'));
+  const on = renderAlertsView({ ...state, sound: true });
+  assert.ok(on.includes('Chime on'));
+  assert.ok(on.includes('aria-pressed="true"'));
+});
+
+test('playChime fails silently where WebAudio is unavailable', () => {
+  assert.equal(typeof AudioContext, 'undefined');
+  assert.equal(playChime(), false);
+  assert.equal(ALERT_SOUND_LS_KEY, 'sp_ai_alert_sound_v1');
 });
 
 test('alerts view explains browser-notification support honestly', () => {

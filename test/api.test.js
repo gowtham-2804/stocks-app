@@ -123,6 +123,26 @@ test('GET /api/news/:symbol returns keyless news or an honest offline payload', 
   assert.equal(bad.status, 400);
 });
 
+test('GET /sw.js serves the offline app shell and its precache list is valid', async () => {
+  const res = await fetch(`${base}/sw.js`);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.ok(text.includes('SHELL_CACHE'), 'defines a versioned shell cache');
+  assert.ok(text.includes("url.pathname.startsWith('/api/')"), 'API responses are excluded from caching');
+  const list = text.match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(list, 'SHELL list present');
+  const urls = [...list[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(urls.length >= 15, 'precaches the whole shell');
+  for (const url of urls) {
+    const r = await fetch(base + url);
+    assert.equal(r.status, 200, `precached shell asset ${url}`);
+  }
+  // every browser module the app imports is in the precache list
+  for (const mod of ['app.js', 'api.js', 'views.js', 'drawer.js', 'csv.js', 'chime.js', 'sentiment.js', 'alerts.js', 'backup.js', 'chart.js', 'ai-engine.js']) {
+    assert.ok(urls.includes(`/js/${mod}`), `precaches /js/${mod}`);
+  }
+});
+
 test('GET /manifest.webmanifest and its icons are served', async () => {
   const res = await fetch(`${base}/manifest.webmanifest`);
   assert.equal(res.status, 200);

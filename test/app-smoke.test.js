@@ -347,6 +347,44 @@ test('backup export/import round-trips through the portfolio view', async () => 
   await waitFor(() => win.document.getElementById('toasts').textContent.includes('Backup restored'), 'restore toast');
 });
 
+test('CSV export downloads portfolio + watchlist files, chime toggle persists', async () => {
+  win.StockPilot.state.watchlist = ['AAPL', 'RELIANCE.NS'];
+  win.StockPilot.state.portfolio = [{ id: 'h1', symbol: 'TCS.NS', qty: 5, avgCost: 4100 }];
+  win.StockPilot.state.sound = false;
+
+  const downloads = [];
+  const origClick = win.HTMLAnchorElement.prototype.click;
+  const origCreate = typeof URL.createObjectURL === 'function' ? URL.createObjectURL.bind(URL) : null;
+  const origRevoke = typeof URL.revokeObjectURL === 'function' ? URL.revokeObjectURL.bind(URL) : null;
+  win.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ name: this.download, href: this.href });
+  };
+  if (typeof URL.createObjectURL !== 'function') URL.createObjectURL = () => 'blob:fake';
+  if (typeof URL.revokeObjectURL !== 'function') URL.revokeObjectURL = () => {};
+  try {
+    win.StockPilot.exportWatchlistCsv();
+    win.StockPilot.exportPortfolioCsv();
+    await waitFor(() => downloads.length >= 2, 'two csv downloads');
+    const names = downloads.map((d) => d.name);
+    assert.ok(names.some((n) => /^stockpilot-watchlist-\d{4}-\d{2}-\d{2}\.csv$/.test(n)), 'watchlist csv name: ' + names.join(', '));
+    assert.ok(names.some((n) => /^stockpilot-portfolio-\d{4}-\d{2}-\d{2}\.csv$/.test(n)), 'portfolio csv name: ' + names.join(', '));
+    await waitFor(() => win.document.getElementById('toasts').textContent.includes('CSV'), 'csv toast');
+
+    // chime toggle: off -> on -> persisted (the button lives on the Alerts tab)
+    win.document.querySelector('#tabs .tab[data-view="alerts"]').click();
+    await waitFor(() => win.document.querySelector('[data-action="toggle-sound"]'), 'sound toggle rendered');
+    win.document.querySelector('[data-action="toggle-sound"]').click();
+    await waitFor(() => win.StockPilot.state.sound === true, 'sound toggled on');
+    assert.equal(JSON.parse(win.localStorage.getItem('sp_ai_alert_sound_v1')), true);
+    await waitFor(() => win.document.getElementById('main').innerHTML.includes('Chime on'), 'view re-rendered with Chime on');
+  } finally {
+    win.HTMLAnchorElement.prototype.click = origClick;
+    if (origCreate) URL.createObjectURL = origCreate;
+    if (origRevoke) URL.revokeObjectURL = origRevoke;
+    win.StockPilot.state.sound = false;
+  }
+});
+
 test('watchlist toggle persists', async () => {
   win.document.querySelector('#tabs .tab[data-view="india"]').click();
   await waitFor(() => win.document.querySelector('#main [data-action="star"]'), 'star button');

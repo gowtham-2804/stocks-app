@@ -13,7 +13,8 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 - pulls **keyless related news headlines** for any ticker in the detail drawer,
 - has **price alerts** (browser-side, no accounts, optional desktop notifications) and one-click **backup export/import** of your watchlist, portfolio, cash and alerts,
 - shows **market session clocks** (open/closed per exchange, with countdowns) and a **news mood** score computed from headlines with a tiny local sentiment lexicon,
-- installs as a **PWA** (manifest + SVG icons) and needs no build step,
+- installs as a **PWA** with an **offline app shell** (service worker) and needs no build step,
+- exports your **portfolio and watchlist as CSV** (spreadsheet-safe, USD + local currency) and can **chime** on triggered alerts (opt-in),
 - and keeps working **fully offline** with clearly-labelled deterministic demo data.
 
 > ⚠️ Educational tool — **not financial advice**. Data is delayed/indicative, from keyless public endpoints.
@@ -31,7 +32,7 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 98 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 111 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run dev     # auto-restart on file changes
 ```
 
@@ -49,9 +50,9 @@ Run it on your own machine (with internet) and every tab is **live** immediately
 | **United Kingdom** | LSE session badge + FTSE 100 / FTSE 250 + 24 LSE stocks (SHEL, AZN, HSBA, BP, …) — priced in pence like the LSE |
 | **Crypto** | “Trades 24/7” badge + top 24 coins (CoinGecko keyless): price, 1h/24h/7d, market cap, volume, 7d sparkline + AI signal |
 | **AI Picks** | Every analysed symbol ranked by AI score — filter by market, signal, min score, risk, R:R |
-| **Watchlist** | ★ any asset from anywhere; stored in your browser (`localStorage`) |
-| **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills, in-app toasts and optional **desktop notifications** (opt-in) when a level is crossed |
-| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **AI portfolio review**, plus **backup export/import** |
+| **Watchlist** | ★ any asset from anywhere; stored in your browser (`localStorage`); **⬇ Export CSV** |
+| **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills, in-app toasts, optional **desktop notifications** and an opt-in **chime** when a level is crossed |
+| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **AI portfolio review**, **backup export/import** and **⬇ Export CSV** (local + USD columns, TOTAL row) |
 
 Every stock tab also shows a **market-stats strip**: market breadth (% of stocks above their 50-day average), the average AI score, and the top gainers / losers of the day (click a chip to open it). Crypto has the equivalent strip with 24h breadth, average move and top gainer/loser.
 
@@ -139,6 +140,7 @@ stocks-app/
 │   ├── index.html            app shell (links the PWA manifest)
 │   ├── manifest.webmanifest  PWA manifest (standalone, dark theme, SVG icons)
 │   ├── icon.svg / icon-maskable.svg   app icons
+│   ├── sw.js                 service worker: network-first app shell, /api never cached
 │   ├── css/styles.css        dark trading-terminal theme, responsive
 │   └── js/
 │       ├── app.js            state, routing, data loading, events, polling
@@ -148,9 +150,11 @@ stocks-app/
 │       ├── drawer.js         detail drawer: chart + AI verdict + plan + levels + news
 │       ├── alerts.js         price-alert logic (evaluate, distance, describe, sanitise)
 │       ├── sentiment.js      tiny local news-sentiment lexicon (scores headlines -1..1)
+│       ├── csv.js            portfolio/watchlist CSV export (quoting + formula-injection guard)
+│       ├── chime.js          opt-in WebAudio alert chime (two notes, no files)
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     98 node:test suites (engine, data, API, session, jsdom UI smoke, features)
+├── test/                     111 node:test suites (engine, data, API, session, csv, jsdom UI smoke, features)
 └── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
 ```
 
@@ -169,8 +173,9 @@ npm test
 - **API**: every endpoint against a live ephemeral server, batch dedupe, bad-input rejection, caching, static assets, CORS.
 - **UI smoke**: boots the real `app.js` in jsdom against the real API — dashboard, all tabs, AI Picks, portfolio form, detail drawer (chart + AI verdict + trade plan + news panel), search, watchlist persistence, alerts (add → trigger → toast → delete) and backup export/import through the UI.
 - **Features** (`test/features.test.js`): news parsing from a Yahoo search fixture, sentiment scoring (positive/negative/negated headlines, summary labels), alert validation/threshold/one-shot triggering/distance/sanitising, backup round-trip and rejection of non-backup files, top-mover ordering, movers excluding indices, market/crypto stat strips, session badges on every view, alerts view (active + triggered + empty states), backup controls on the portfolio view.
+- **CSV** (`test/csv.test.js`): cell quoting, formula-injection guard (text `-cmd` prefixed, negative numbers left numeric), CRLF output, portfolio rows with FX conversion + weights + TOTAL row, avgCost fallback, watchlist rows/markets, dated filename sanitisation.
 - **Sessions** (`test/session.test.js`): timezone-aware open/closed status and countdowns for NSE/BSE (IST), NYSE/NASDAQ (ET, incl. DST), LSE (GMT/BST), weekend rollover to Monday, 24/7 crypto, duration formatting, invalid input.
-- **PWA**: manifest + both SVG icons are served and linked from the app shell.
+- **PWA**: manifest + both SVG icons are served and linked from the app shell; `/sw.js` is served and every one of its 21 precache URLs returns 200 (and every browser module is in the list).
 
 ## Notes & limits (honest fine print)
 
@@ -181,6 +186,9 @@ npm test
 - Portfolio values are converted to USD with live FX (Yahoo) or static fallback rates; mixing currencies is approximate by nature.
 - **Price alerts run in your open browser tab** (polled every 60s with the other quotes) — they are a convenience, not a guaranteed notification service. Keep the tab open; optional desktop notifications need your browser's permission.
 - **Market sessions** are the regular exchange hours (India 09:15–15:30 IST, US 09:30–16:00 ET, UK 08:00–16:30 local, crypto 24/7), computed from your device's timezone database. **Exchange holidays are not modelled** (weekends only).
+- **Offline shell**: the service worker is **network-first** for same-origin files (fresh code when online, cached shell when offline) and **never caches `/api/*`** — market data must always be live. Bump `VERSION` in `public/sw.js` when the shell changes. It only registers on `https:`/`http:` origins.
+- **CSV export** runs fully in the browser; text cells starting with `= + - @` get an apostrophe prefix so a malicious name can't execute as a spreadsheet formula (numeric cells are left numeric).
+- **Alert chime** is off by default; the two-note WebAudio blip only plays after you toggle it on and after a user gesture (browser autoplay rules).
 - **News mood** is a transparent keyword lexicon with simple negation handling — not an LLM and not a prediction. It scores the headline text, nothing else.
 - **News** comes from Yahoo Finance's keyless search endpoint. It opens in a new tab; StockPilot does not endorse third-party content. If the server can't reach Yahoo, the browser retries through the public allorigins proxy and labels the source accordingly.
 - This is an educational tool, **not financial advice**.
