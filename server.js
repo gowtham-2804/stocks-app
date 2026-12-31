@@ -35,6 +35,12 @@ app.use(express.json({ limit: '64kb' }));
 // The app is also served through preview proxies and from arbitrary hosts,
 // so the API accepts cross-origin GET requests (it only returns public data).
 app.use((req, res, next) => {
+  // Safe-by-default headers. No X-Frame-Options/CSP: the app is designed to be
+  // embedded in preview iframes and loads news thumbnails from arbitrary hosts.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // The app is also served through preview proxies and from arbitrary hosts,
+  // so the API accepts cross-origin GET requests (it only returns public data).
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -298,6 +304,11 @@ api.post('/refresh', (req, res) => {
   res.json({ ok: true, time: Date.now() });
 });
 
+/** Unknown API routes get JSON, never the HTML shell. */
+api.use((req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
 app.use('/api', api);
 
 /* ------------------------------------------------------------------ */
@@ -314,8 +325,14 @@ app.get('*', (req, res, next) => {
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
+  const status = err?.status || err?.statusCode || 500;
+  if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+    return res.status(400).json({ error: 'Invalid JSON body' });
+  }
+  const isProd = process.env.NODE_ENV === 'production';
+  const message = status >= 500 && isProd ? 'Internal server error' : err?.message || 'Internal server error';
   console.error(`[error] ${req.method} ${req.path}:`, err?.message || err);
-  res.status(err?.status || 500).json({ error: err?.message || 'Internal server error' });
+  res.status(status).json({ error: message });
 });
 
 /* ------------------------------------------------------------------ */
@@ -323,16 +340,27 @@ app.use((err, req, res, _next) => {
 /* ------------------------------------------------------------------ */
 
 export function startServer(port = PORT, host = HOST) {
-  return app.listen(port, host, () => {
-    const addr = app.address?.() || {};
+  const server = app.listen(port, host, () => {
+    const addr = server.address();
+    const actualPort = addr && typeof addr === 'object' ? addr.port : port;
     console.log(`\n  StockPilot AI is running`);
-    console.log(`  → Local:   http://localhost:${addr.port || port}`);
-    console.log(`  → Network: http://${host}:${addr.port || port}`);
+    console.log(`  → Local:   http://localhost:${actualPort}`);
+    console.log(`  → Network: http://${host}:${actualPort}`);
     console.log(`  No API keys needed. Market data: Yahoo Finance / CoinGecko keyless, with offline demo fallback.\n`);
   });
+  return server;
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) startServer();
+if (isMain) {
+  const server = startServer();
+  const shutdown = (signal) => {
+    console.log(`\n[shutdown] ${signal} received — closing server`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
 
 export default app;

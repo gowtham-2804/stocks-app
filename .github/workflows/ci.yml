@@ -31,6 +31,9 @@ jobs:
       - name: Run tests
         run: node --test --test-force-exit test/*.test.js
 
+      - name: UI audit (jsdom walk of every tab + interaction)
+        run: node scripts/audit.js
+
   docker:
     runs-on: ubuntu-latest
     needs: test

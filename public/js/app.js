@@ -341,17 +341,31 @@ function render() {
   const main = document.getElementById('main');
   if (!main) return;
   let html = '';
-  switch (state.view) {
-    case 'dashboard': html = renderDashboard(state); break;
-    case 'india': html = renderMarketView(state, 'india'); break;
-    case 'us': html = renderMarketView(state, 'us'); break;
-    case 'uk': html = renderMarketView(state, 'uk'); break;
-    case 'crypto': html = renderCryptoView(state); break;
-    case 'picks': html = renderPicksView(state); break;
-    case 'watchlist': html = renderWatchlistView(state); break;
-    case 'alerts': html = renderAlertsView(state); break;
-    case 'portfolio': html = renderPortfolioView(state); break;
-    default: html = renderDashboard(state);
+  let view = state.view;
+  try {
+    switch (view) {
+      case 'dashboard': html = renderDashboard(state); break;
+      case 'india': html = renderMarketView(state, 'india'); break;
+      case 'us': html = renderMarketView(state, 'us'); break;
+      case 'uk': html = renderMarketView(state, 'uk'); break;
+      case 'crypto': html = renderCryptoView(state); break;
+      case 'picks': html = renderPicksView(state); break;
+      case 'watchlist': html = renderWatchlistView(state); break;
+      case 'alerts': html = renderAlertsView(state); break;
+      case 'portfolio': html = renderPortfolioView(state); break;
+      default: html = renderDashboard(state);
+    }
+  } catch (err) {
+    // A single broken view must never blank the whole app.
+    console.error('[render]', view, err);
+    state.view = 'dashboard';
+    try {
+      html = renderDashboard(state);
+    } catch {
+      html = `<section class="panel empty-panel"><div class="empty-emoji">⚠️</div><h3>Something went wrong</h3><p class="muted">${esc(err?.message || 'The view failed to render.')}</p><button class="btn primary" data-action="refresh">Reload data</button></section>`;
+    }
+    state.banner = { tone: 'error', html: `<b>View error:</b> ${esc(err?.message || 'failed to render')} — fell back to the dashboard.` };
+    showToast({ title: 'View failed to render', body: err?.message || 'fell back to the dashboard', tone: 'error' });
   }
   main.innerHTML = html;
   renderTabs();
@@ -717,10 +731,12 @@ function onSearchInput(value) {
 }
 
 function openSearchResult(symbol) {
+  const sym = String(symbol || '').trim().toUpperCase();
   closeSearch();
   const input = document.getElementById('search-input');
   if (input) input.value = '';
-  openDrawer(String(symbol || '').toUpperCase());
+  if (!sym) return;
+  openDrawer(sym);
 }
 
 /* ------------------------------------------------------------------ */
@@ -815,7 +831,11 @@ function onFilePicked(e) {
   input.value = '';
 }
 
+let refreshing = false;
+
 async function refreshAll() {
+  if (refreshing) return;
+  refreshing = true;
   const btn = document.getElementById('refresh-btn');
   if (btn) btn.classList.add('spinning');
   try {
@@ -830,6 +850,9 @@ async function refreshAll() {
   render();
   ensureViewData(state.view, { force: true });
   if (btn) setTimeout(() => btn.classList.remove('spinning'), 600);
+  setTimeout(() => {
+    refreshing = false;
+  }, 400);
 }
 
 /* ------------------------------------------------------------------ */
@@ -848,6 +871,18 @@ function registerServiceWorker() {
 }
 
 async function boot() {
+  try {
+    await bootInner();
+  } catch (err) {
+    console.error('[boot]', err);
+    const main = document.getElementById('main');
+    if (main) {
+      main.innerHTML = `<section class="panel empty-panel"><div class="empty-emoji">⚠️</div><h3>StockPilot could not start</h3><p class="muted">${esc(err?.message || 'Unknown startup error')}</p><p class="muted">Reload the page to try again. If it keeps failing, run <code>npm test</code> and check the console.</p></section>`;
+    }
+  }
+}
+
+async function bootInner() {
   render();
   renderTabs();
   updateSourceBadge();
@@ -900,6 +935,17 @@ async function boot() {
 
   const refreshBtn = document.getElementById('refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', refreshAll);
+
+  // Surface unexpected errors instead of failing silently (deduped to avoid spam)
+  const reported = new Set();
+  const report = (message) => {
+    const key = String(message || 'unknown error').slice(0, 200);
+    if (reported.has(key)) return;
+    reported.add(key);
+    showToast({ title: 'Something went wrong', body: key, tone: 'error' });
+  };
+  window.addEventListener('error', (e) => report(e?.message || 'Script error'));
+  window.addEventListener('unhandledrejection', (e) => report(e?.reason?.message || e?.reason || 'Promise rejection'));
 
   initDrawer({
     onToggleWatchlist: toggleWatchlist,

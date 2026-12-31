@@ -60,8 +60,10 @@ export function drawerSymbol() {
 }
 
 export function openDrawer(symbol) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  if (!sym) return; // nothing to open (e.g. Enter pressed on an empty search)
   ds.open = true;
-  ds.symbol = symbol;
+  ds.symbol = sym;
   ds.range = '1y';
   ds.chartMode = 'candle';
   ds.showSma = true;
