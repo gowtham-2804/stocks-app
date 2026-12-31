@@ -187,24 +187,37 @@ await new Promise((resolve) => server.close(resolve));
 /* ------------------------------------------------------------------ */
 
 const avg = (arr) => Math.round(arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length));
-console.log('\n================ SOAK REPORT ================');
-console.log(`runs                : ${RUNS}`);
-console.log(`test suite          : ${RUNS - summary.testFails}/${RUNS} clean (avg ${avg(summary.testTimes)} ms, ${summary.testCount ?? '?'} tests)`);
-console.log(`ui audit            : ${RUNS - summary.auditFails}/${RUNS} clean (avg ${avg(summary.auditTimes)} ms)`);
-console.log(`static assets       : ${staticIssues.length ? staticIssues.length + ' broken refs' : 'all index.html refs + manifest icons return 200'}`);
-console.log(`api burst           : ${TOTAL} requests @ ${CONCURRENCY} concurrent — ${summary.burst.expectedFailures.length ? summary.burst.expectedFailures.length + ' unexpected status' : 'all statuses correct'}, ${summary.burst.serverErrors.length} 5xx`);
-console.log(`api latency         : p50 ${summary.burst.p50} ms · p95 ${summary.burst.p95} ms · max ${summary.burst.max} ms (${summary.burst.wallMs} ms wall)`);
-console.log(`server memory       : RSS delta over burst ${summary.burst.rssDeltaMb} MB`);
+const lines = [];
+lines.push('================ SOAK REPORT ================');
+lines.push(`runs                : ${RUNS}`);
+lines.push(`test suite          : ${RUNS - summary.testFails}/${RUNS} clean (avg ${avg(summary.testTimes)} ms, ${summary.testCount ?? '?'} tests)`);
+lines.push(`ui audit            : ${RUNS - summary.auditFails}/${RUNS} clean (avg ${avg(summary.auditTimes)} ms)`);
+lines.push(`static assets       : ${staticIssues.length ? staticIssues.length + ' broken refs' : 'all index.html refs + manifest icons return 200'}`);
+lines.push(`api burst           : ${TOTAL} requests @ ${CONCURRENCY} concurrent — ${summary.burst.expectedFailures.length ? summary.burst.expectedFailures.length + ' unexpected status' : 'all statuses correct'}, ${summary.burst.serverErrors.length} 5xx`);
+lines.push(`api latency         : p50 ${summary.burst.p50} ms · p95 ${summary.burst.p95} ms · max ${summary.burst.max} ms (${summary.burst.wallMs} ms wall)`);
+lines.push(`server memory       : RSS delta over burst ${summary.burst.rssDeltaMb} MB`);
 
 if (firstFailures.length) {
-  console.log('\nFailures captured:');
-  for (const f of firstFailures) console.log(`---\n${f}`);
+  lines.push('', 'Failures captured:');
+  for (const f of firstFailures) lines.push(`---\n${f}`);
 }
-if (summary.burst.expectedFailures.length) console.log('\nUnexpected statuses:\n  ' + summary.burst.expectedFailures.join('\n  '));
-if (summary.burst.serverErrors.length) console.log('\n5xx responses:\n  ' + summary.burst.serverErrors.join('\n  '));
-
-if (staticIssues.length) console.log('\nBroken static refs:\n  ' + staticIssues.join('\n  '));
+if (summary.burst.expectedFailures.length) lines.push('\nUnexpected statuses:\n  ' + summary.burst.expectedFailures.join('\n  '));
+if (summary.burst.serverErrors.length) lines.push('\n5xx responses:\n  ' + summary.burst.serverErrors.join('\n  '));
+if (staticIssues.length) lines.push('\nBroken static refs:\n  ' + staticIssues.join('\n  '));
 
 const ok = summary.testFails === 0 && summary.auditFails === 0 && summary.burst.expectedFailures.length === 0 && summary.burst.serverErrors.length === 0 && staticIssues.length === 0 && summary.burst.rssDeltaMb < 200;
-console.log(ok ? '\nSOAK PASSED ✅' : '\nSOAK FAILED ❌');
+lines.push(ok ? '\nSOAK PASSED ✅' : '\nSOAK FAILED ❌');
+
+const report = `\n${lines.join('\n')}\n`;
+process.stdout.write(report);
+
+// Mirror the report into the GitHub Actions step summary so a CI failure is
+// readable from the check-run (raw job logs are not always reachable via the API).
+if (process.env.GITHUB_STEP_SUMMARY) {
+  try {
+    const md = [`### Soak (${RUNS}x)`, '', ...lines.map((l) => l ? `- \`${l.replace(/`/g, '\'')}\`` : ''), ''].join('\n');
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+  } catch { /* best effort */ }
+}
+
 process.exit(ok ? 0 : 1);

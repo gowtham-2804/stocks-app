@@ -5,6 +5,39 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.6.1] — 2026-12-31
+
+### Fixed — CI-only flake in the smoke test (`main` went red after the v1.6.0 merge)
+
+The soak step of `test (20)` failed once on `main` while the same commit passed
+on the PR run. The cause was **not** a product bug: the smoke test asserted
+*demo-specific* values, which only hold while Yahoo is unreachable — and GitHub
+runners do have internet, so Yahoo is intermittently reachable there.
+
+- **`575.70p`** — the UK view test asserted the literal demo price of BP.L. With a
+  live Yahoo quote the price differs, so the assertion failed at random. It now
+  asserts what actually matters: the BP.L card renders its price in **pence**
+  (`/^\d+(\.\d+)?p$/`), which holds for demo *and* live quotes.
+- **`'Nifty 50'`** — the benchmark name comes from Yahoo live (`NIFTY 50`) and
+  from the demo universe (`Nifty 50`); the dashboard wait now matches case-
+  insensitively.
+- **Search ordering** — `/api/search?q=reliance` asserted `RELIANCE.NS` is the
+  *first* hit, which only holds for the local index; it now asserts the symbol is
+  present, whatever the live ranking.
+- **Timing** — the smoke test's `waitFor` default went 8 s → 15 s and the 100+
+  symbol equity preload wait 8 s → 30 s: against live Yahoo the preload is
+  genuinely slower (100+ upstream calls through the 6-slot limiter).
+
+### Added — the soak failure is now readable from CI
+
+- `scripts/soak.js` mirrors its report (including the captured first failures)
+  into `$GITHUB_STEP_SUMMARY`, so the failing step's text shows up on the
+  check-run even when raw job logs are unreachable through the API.
+- CI pipes the soak through `tee soak.log` with `pipefail` (so a failure can't
+  be masked) and uploads `soak.log` as an artifact on failure.
+
+---
+
 ## [1.6.0] — 2026-12-31
 
 ### Added — portfolio risk panel
@@ -225,6 +258,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.6.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.1
 [1.6.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.0
 [1.5.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.5.0
 [1.4.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.4.1

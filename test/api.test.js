@@ -109,7 +109,8 @@ test('GET /api/search returns local results when offline, live results when onli
   const { status, body } = await get('/api/search?q=reliance');
   assert.equal(status, 200);
   assert.ok(body.results.length > 0);
-  assert.equal(body.results[0].symbol, 'RELIANCE.NS');
+  // local search ranks RELIANCE.NS first; live Yahoo may order differently
+  assert.ok(body.results.some((r) => r.symbol === 'RELIANCE.NS'), 'reliance result present');
   assert.ok(typeof body.live === 'boolean');
   // cached second call
   const again = await get('/api/search?q=reliance');

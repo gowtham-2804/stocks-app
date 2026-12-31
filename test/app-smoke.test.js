@@ -29,7 +29,7 @@ function sleep(ms) {
 }
 
 /** Wait until `predicate` is truthy (polling every 60ms, up to 8s). */
-async function waitFor(predicate, label = 'condition', timeoutMs = 8000) {
+async function waitFor(predicate, label = 'condition', timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (predicate()) return true;
@@ -103,10 +103,11 @@ test('app boots, renders the dashboard and loads data from the API', async () =>
   // market session strip renders with one badge per market
   assert.ok(win.document.getElementById('main').innerHTML.includes('Market sessions'), 'session strip on dashboard');
   assert.equal((win.document.getElementById('main').innerHTML.match(/session-badge/g) || []).length, 4, 'four market badges');
-  await waitFor(() => win.document.getElementById('main').innerHTML.includes('Nifty 50'), 'benchmark data load');
+  // live Yahoo reports "NIFTY 50", the demo universe "Nifty 50" — match either
+  await waitFor(() => /nifty 50/i.test(win.document.getElementById('main').innerHTML), 'benchmark data load');
 
   // equity universes are preloaded in the background so Top Picks fill with real stocks
-  await waitFor(() => win.StockPilot.state.quotes.size > 100, 'equity preload on dashboard');
+  await waitFor(() => win.StockPilot.state.quotes.size > 100, 'equity preload on dashboard', 30000);
   await waitFor(() => win.document.querySelectorAll('.pick-row').length >= 3, 'picks filled');
   const main = win.document.getElementById('main').innerHTML;
   assert.ok(main.includes('AI Market Mood'));
@@ -145,8 +146,11 @@ test('switching tabs loads market data and renders cards', async () => {
   win.document.querySelector('#tabs .tab[data-view="uk"]').click();
   await waitFor(() => win.document.getElementById('main').innerHTML.includes('LSE'), 'uk view render');
   await waitFor(() => win.document.getElementById('main').innerHTML.includes('BP.L'), 'uk quotes load');
-  // pence formatting: BP.L demo base 575.7 GBp -> "575.70p"
-  assert.ok(win.document.getElementById('main').innerHTML.includes('575.70p'), 'UK prices shown in pence');
+  // pence formatting: BP.L is quoted in GBp, so its price must render with a
+  // trailing "p" (not $/£). Check the real card so this holds for live prices too.
+  await waitFor(() => win.document.querySelector('.asset-card[data-symbol="BP.L"] .price'), 'BP.L card price');
+  const bpPrice = win.document.querySelector('.asset-card[data-symbol="BP.L"] .price').textContent.trim();
+  assert.match(bpPrice, /^\d+(\.\d+)?p$/, `BP.L should be shown in pence, got "${bpPrice}"`);
 
   win.document.querySelector('#tabs .tab[data-view="crypto"]').click();
   await waitFor(() => win.document.getElementById('main').innerHTML.includes('Crypto Market'), 'crypto view render');
