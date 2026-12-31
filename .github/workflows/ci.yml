@@ -37,16 +37,32 @@ jobs:
           node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            echo "::error::TESTS FAILED (exit $code) — summary below"
-            grep -E "^# (tests|pass|fail)" /tmp/test-output.txt | head -5 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            grep -E "^not ok" /tmp/test-output.txt | head -12 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
-            grep -E "AssertionError|error:|Expected|actual:|expected:" /tmp/test-output.txt | head -20 | while IFS= read -r line; do
-              echo "::error::$line"
-            done
+            python3 - <<'PY'
+lines = open('/tmp/test-output.txt').read().splitlines()
+blocks = []
+i = 0
+while i < len(lines) and len(blocks) < 2:
+    if lines[i].startswith('not ok '):
+        block = []
+        i += 1
+        while i < len(lines) and not lines[i].startswith('ok ') and not lines[i].startswith('not ok ') and lines[i].strip() not in ('# Subtest:', ''):
+            block.append(lines[i].strip())
+            if lines[i].strip() == '...':
+                break
+            i += 1
+        blocks.append(block)
+    i += 1
+emitted = 0
+for b in blocks:
+    for chunk_start in range(0, len(b), 6):
+        msg = ' | '.join(x for x in b[chunk_start:chunk_start + 6] if x)
+        if not msg:
+            continue
+        print(f'::error::{msg}')
+        emitted += 1
+        if emitted >= 9:
+            raise SystemExit
+PY
           fi
           exit $code
 
