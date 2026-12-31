@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -34,16 +37,40 @@ jobs:
           node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            git config user.name "ci-bot"
-            git config user.email "ci-bot@users.noreply.github.com"
-            git checkout --orphan ci-diagnostics >/dev/null 2>&1
-            git rm -rf . >/dev/null 2>&1
-            cp /tmp/test-output.txt ./test-output.txt
-            git add test-output.txt
-            git commit -q -m "ci diagnostics: failing test output"
-            git push -f origin ci-diagnostics
+            python3 - <<'PY'
+          import base64, json, os, urllib.request, urllib.error
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GITHUB_TOKEN']
+          url = f'https://api.github.com/repos/{repo}/contents/ci-diagnostics/test-output.txt'
+          headers = {
+            'Authorization': f'Bearer {token}',
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': 'ci-diagnostics',
+          }
+          sha = None
+          try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as r:
+              sha = json.load(r).get('sha')
+          except urllib.error.HTTPError:
+            pass
+          body = {
+            'message': 'ci diagnostics: failing test output',
+            'branch': 'ci-diagnostics',
+            'content': base64.b64encode(open('/tmp/test-output.txt', 'rb').read()).decode(),
+          }
+          if sha:
+            body['sha'] = sha
+          req = urllib.request.Request(url, data=json.dumps(body).encode(), method='PUT', headers=headers)
+          try:
+            with urllib.request.urlopen(req) as r:
+              print('uploaded diagnostics:', r.status)
+          except Exception as e:
+            print('upload failed:', e)
+          PY
           fi
           exit $code
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }
 
       - name: UI audit (jsdom walk of every tab + interaction)
         run: node scripts/audit.js
