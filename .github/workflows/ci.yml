@@ -34,12 +34,14 @@ jobs:
           node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            {
-              echo "### Test failure diagnostics"
-              echo '```'
-              grep -E "^not ok|# (tests|pass|fail)|error:|AssertionError|Error:" /tmp/test-output.txt | head -60
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            git config user.name "ci-bot"
+            git config user.email "ci-bot@users.noreply.github.com"
+            git checkout --orphan ci-diagnostics >/dev/null 2>&1
+            git rm -rf . >/dev/null 2>&1
+            cp /tmp/test-output.txt ./test-output.txt
+            git add test-output.txt
+            git commit -q -m "ci diagnostics: failing test output"
+            git push -f origin ci-diagnostics
           fi
           exit $code
 
