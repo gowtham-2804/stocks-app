@@ -566,6 +566,33 @@ export function renderWatchlistView(state) {
 /* Portfolio                                                           */
 /* ------------------------------------------------------------------ */
 
+/** "32%", "0%", "−4%" — a negative share means the holding hedges the rest. */
+export function riskShare(pct) {
+  const v = Number(pct);
+  if (!Number.isFinite(v) || Math.abs(v) < 0.5) return '0%';
+  return `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`;
+}
+
+/** Correlation heatmap for the portfolio risk panel (red = together, green = apart). */
+function correlationBlock(risk) {
+  const c = risk.correlation;
+  if (!c || c.symbols.length < 2) return '';
+  const cell = (v, i, j) => {
+    if (v == null) return '<td class="num corr-cell corr-na" title="not enough overlapping history">—</td>';
+    const alpha = Math.min(0.8, Math.abs(v) * 0.8);
+    const bg = v >= 0 ? `rgba(226, 90, 90, ${alpha.toFixed(2)})` : `rgba(64, 190, 130, ${alpha.toFixed(2)})`;
+    const label = i === j ? '' : ` title="ρ ${v.toFixed(2)} between ${esc(c.symbols[i])} and ${esc(c.symbols[j])}"`;
+    return `<td class="num corr-cell${i === j ? ' corr-self' : ''}" style="background:${bg}"${label}>${v.toFixed(2)}</td>`;
+  };
+  return `<div class="table-wrap corr-wrap">
+        <table class="data-table corr-table">
+          <thead><tr><th>Correlation</th>${c.symbols.map((sym) => `<th class="num">${esc(sym)}</th>`).join('')}</tr></thead>
+          <tbody>${c.symbols.map((sym, i) => `<tr><td><b>${esc(sym)}</b></td>${c.values[i].map((v, j) => cell(v, i, j)).join('')}</tr>`).join('')}</tbody>
+        </table>
+      </div>
+      <p class="corr-legend"><span class="corr-chip corr-pos"></span> moves together <span class="corr-chip corr-neg"></span> moves against · daily returns, last ${c.minObs}+ sessions</p>`;
+}
+
 export function renderPortfolioView(state) {
   const holdings = state.portfolio || [];
   const fx = state.fx?.rates || {};
@@ -608,7 +635,12 @@ export function renderPortfolioView(state) {
     if (avgVol != null && avgVol > 30) review.push(`Average annualised volatility is ${avgVol.toFixed(0)}% — consider adding lower-volatility or defensive exposure.`);
     if (cash > 0 && state.regime?.riskOn) review.push(`Market mood is ${state.regime.label}; you have $${cash.toLocaleString()} idle — top Buy setups are listed in AI Picks.`);
     if (risk.volatility != null && risk.volatility > 30) {
-      review.push(`Portfolio volatility is ${risk.volatility.toFixed(0)}% annualised (weighted) — ${risk.riskLabel.toLowerCase()} risk; the biggest contributor is ${risk.contributions[0]?.symbol || 'n/a'} at ${(risk.contributions[0]?.contributionPct || 0).toFixed(0)}% of it.`);
+      const how = risk.volatilityMode === 'covariance' ? 'from their daily returns' : 'weighted';
+      review.push(`Portfolio volatility is ${risk.volatility.toFixed(0)}% annualised (${how}) — ${risk.riskLabel.toLowerCase()} risk; the biggest contributor is ${risk.contributions[0]?.symbol || 'n/a'} at ${(risk.contributions[0]?.contributionPct || 0).toFixed(0)}% of it.`);
+    }
+    const tightPair = (risk.correlation?.pairs || []).filter((p) => p.rho != null && p.rho >= 0.75).sort((a, b) => b.rho - a.rho)[0];
+    if (tightPair) {
+      review.push(`${tightPair.a} and ${tightPair.b} move together (ρ ${tightPair.rho.toFixed(2)} over the last year) — they add less diversification than two separate positions suggest.`);
     }
     if (risk.holdings >= 3 && risk.effectiveHoldings < 3) {
       review.push(`Effective holdings is only ${risk.effectiveHoldings.toFixed(1)} across ${risk.holdings} positions — the portfolio behaves like fewer, more concentrated bets.`);
@@ -703,13 +735,15 @@ export function renderPortfolioView(state) {
       </div>
     </section>
     <section class="panel risk-panel">
-      <div class="panel-head"><h3>Portfolio risk</h3><span class="muted">weighted from each holding's own analysis · ${risk.coverage}/${risk.holdings} holdings with data</span></div>
+      <div class="panel-head"><h3>Portfolio risk</h3><span class="muted">${risk.volatilityMode === 'covariance' ? 'covariance from daily returns' : "weighted from each holding's own analysis"} · ${risk.coverage}/${risk.holdings} holdings with data</span></div>
       <div class="summary-grid">
-        <div class="panel stat"><span>Volatility (annualised)</span><b>${risk.volatility != null ? `${risk.volatility.toFixed(1)}%` : '—'}</b><small>${esc(risk.riskLabel)} risk</small></div>
+        <div class="panel stat"><span>Volatility (annualised)</span><b>${risk.volatility != null ? `${risk.volatility.toFixed(1)}%` : '—'}</b><small>${esc(risk.riskLabel)} risk · ${risk.volatilityMode === 'covariance' ? 'covariance-based' : 'weighted average'}</small></div>
         <div class="panel stat"><span>Max drawdown</span><b>${risk.maxDrawdown != null ? `−${risk.maxDrawdown.toFixed(1)}%` : '—'}</b><small>weighted, trailing 12m</small></div>
         <div class="panel stat"><span>Sharpe (1y proxy)</span><b>${risk.sharpe != null ? risk.sharpe.toFixed(2) : '—'}</b><small>${risk.return1y != null ? `${risk.return1y >= 0 ? '+' : '−'}${Math.abs(risk.return1y).toFixed(1)}% return` : 'need 1y of history'} − ${RISK_FREE_PCT}% cash ÷ vol</small></div>
-        <div class="panel stat"><span>Effective holdings</span><b>${risk.effectiveHoldings ? risk.effectiveHoldings.toFixed(1) : '—'}</b><small>of ${risk.holdings} · diversification</small></div>
+        <div class="panel stat"><span>Effective holdings</span><b>${risk.effectiveHoldings ? risk.effectiveHoldings.toFixed(1) : '—'}</b><small>of ${risk.holdings} · concentration</small></div>
+        <div class="panel stat"><span>Diversification ratio</span><b>${risk.diversificationRatio != null ? `${risk.diversificationRatio.toFixed(2)}×` : '—'}</b><small>${risk.diversificationRatio != null ? `own vols avg vs portfolio` : 'needs 2+ holdings with history'}</small></div>
       </div>
+      ${correlationBlock(risk)}
       ${risk.contributions.some((c) => c.contributionPct > 0) ? `<div class="table-wrap">
         <table class="data-table risk-table">
           <thead><tr><th>Holding</th><th class="num">Weight</th><th class="num">Volatility</th><th class="num">Share of risk</th></tr></thead>
@@ -717,11 +751,13 @@ export function renderPortfolioView(state) {
             <td><b>${esc(c.symbol)}</b></td>
             <td class="num">${c.weight.toFixed(1)}%</td>
             <td class="num">${c.vol != null ? `${c.vol.toFixed(1)}%` : '—'}</td>
-            <td><div class="weight-cell"><div class="score-bar"><i style="width:${Math.min(100, c.contributionPct)}%" class="${c.contributionPct > 50 ? 'sb-bad' : c.contributionPct > 30 ? 'sb-mid' : 'sb-good'}"></i></div><small>${c.contributionPct.toFixed(0)}%</small></div></td>
+            <td><div class="weight-cell"><div class="score-bar"><i style="width:${Math.max(0, Math.min(100, c.contributionPct))}%" class="${c.contributionPct > 50 ? 'sb-bad' : c.contributionPct > 30 ? 'sb-mid' : 'sb-good'}"></i></div><small title="${c.contributionPct < 0 ? 'negative share: this holding hedges the rest of the portfolio' : ''}">${riskShare(c.contributionPct)}</small></div></td>
           </tr>`).join('')}</tbody>
         </table>
       </div>` : ''}
-      <p class="disclaimer">Risk figures are weighted averages of the holdings' own volatility and drawdown — correlation between holdings is not modelled, so treat them as a quick read-out rather than a VaR model.</p>
+      <p class="disclaimer">${risk.volatilityMode === 'covariance'
+    ? `Portfolio volatility is the covariance-based σ of the holdings' daily returns over the last ${risk.correlation.minObs}+ overlapping sessions (weights from your position sizes); each holding's share of risk is its Euler contribution.`
+    : 'Volatility, drawdown and return are USD-weighted averages of the holdings\' own figures.'} Correlation is estimated from price history only — no dividends, no FX between markets — so treat this as a quick risk read-out, not a VaR model.</p>
     </section>
 
     <section class="panel">

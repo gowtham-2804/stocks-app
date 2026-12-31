@@ -5,6 +5,42 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.7.0] — 2026-12-31
+
+### Added — covariance-based portfolio risk (removes the "correlation not modelled" caveat)
+
+The risk panel previously said *"correlation between holdings is not modelled"* —
+now it is, from data the app already has: each holding's own daily closes.
+
+- **`dailyReturns(candles)`** — daily simple returns from candles (falls back to
+  the candle index when `t` is missing), **`annualisedFromReturns()`** — σ from a
+  return series, **`correlationOf(a, b)`** — Pearson correlation on
+  timestamp-aligned returns, `null` below 30 overlapping sessions or for a flat
+  leg (unknown is never treated as "uncorrelated").
+- **`covarianceRisk(rows)`** — covariance matrix from each leg's σ and ρ,
+  portfolio volatility `σp = √(wᵀΣw)`, **Euler risk contributions** (they sum to
+  100), and a **diversification ratio** (`Σwᵢσᵢ / σp`). Returns `null` when any
+  pair cannot be measured or fewer than two holdings have history.
+- **`portfolioRisk()`** now reports `volatilityMode` (`'covariance' | 'weighted'`),
+  `diversificationRatio` and a `correlation` matrix; the headline volatility,
+  risk label, Sharpe and risk shares use the covariance figures when available
+  and fall back to the previous weighted average otherwise.
+- **UI**: the Portfolio risk panel gains a 5th tile (diversification ratio), a
+  **correlation heatmap** (red = move together, green = move against, `—` where
+  there is not enough overlap) and an updated disclaimer describing what is and
+  isn't modelled; the AI review flags any pair with ρ ≥ 0.75.
+- **Tests**: `test/risk.test.js` grows 11 → 20 tests (`dailyReturns`,
+  `annualisedFromReturns`, `correlationOf` ±1 / ~0 / undefined cases, covariance
+  volatility vs the closed-form two-asset formula, Euler contributions summing to
+  100, insufficient/non-overlapping histories, and the weighted fallback).
+- **UI audit** now adds a second holding and asserts the diversification tile,
+  the correlation matrix and the `covariance-based` label — verified it fails
+  (22/23) when the heatmap is removed.
+
+Total: **155 tests**, 23 audit steps, service worker cache `sp-shell-v2` → `sp-shell-v3`.
+
+---
+
 ## [1.6.1] — 2026-12-31
 
 ### Fixed — CI-only flake in the smoke test (`main` went red after the v1.6.0 merge)
@@ -258,6 +294,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.7.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.7.0
 [1.6.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.1
 [1.6.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.0
 [1.5.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.5.0
