@@ -46,6 +46,10 @@ poison the UI with `NaN`:
 - Smoke test now exits in ~3.8 s instead of ~12.5 s; the full suite runs in
   ~6 s.
 
+- **Soak on Node 24**: the soak runner now forces `--test-reporter=tap` —
+  Node 24's default test reporter is the spec reporter (`ℹ tests 134`) instead
+  of TAP (`# tests 134`), which the soak's parsing relied on.
+
 ### Added
 
 - **`/` keyboard shortcut** — press `/` anywhere to jump to the search box
