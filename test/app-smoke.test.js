@@ -63,6 +63,7 @@ before(async () => {
   globalThis.Event = win.Event;
   globalThis.HTMLElement = win.HTMLElement;
   globalThis.FormData = win.FormData;
+  globalThis.FileReader = win.FileReader;
   globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 
@@ -199,6 +200,14 @@ test('detail drawer opens with chart, AI verdict and trade plan', async () => {
   assert.ok(!html.includes('undefined'), `drawer leaks undefined for ${symbol}`);
   assert.ok(!html.includes('NaN'), 'drawer leaks NaN');
 
+  // related-news panel renders (offline note or live headlines) once it settles
+  await waitFor(() => win.document.getElementById('drawer').innerHTML.includes('Related news'), 'news panel');
+  await waitFor(() => {
+    const h = win.document.getElementById('drawer').innerHTML;
+    return h.includes('News is only available with live data') || h.includes('news-item');
+  }, 'news settled (offline note or headlines)');
+  assert.ok(win.document.getElementById('drawer').innerHTML.includes('news-panel'));
+
   // range switch triggers a new fetch + re-render
   const rangeBtn = drawer.querySelector('[data-action="drawer-range"][data-range="6mo"]');
   assert.ok(rangeBtn, 'range buttons present');
@@ -222,6 +231,77 @@ test('search returns local results immediately and opens a drawer', async () => 
   await waitFor(() => win.document.getElementById('drawer').innerHTML.includes('AI Verdict'), 'search opens drawer');
   assert.ok(win.document.getElementById('drawer').innerHTML.includes('RELIANCE'));
   win.document.getElementById('drawer').querySelector('[data-action="drawer-close"]').click();
+});
+
+test('alerts tab: add an alert, trigger it, show a toast, delete it', async () => {
+  win.StockPilot.state.alerts = [];
+  win.localStorage.removeItem('sp_ai_alerts_v1');
+  win.document.querySelector('#tabs .tab[data-view="alerts"]').click();
+  await waitFor(() => win.document.getElementById('main').innerHTML.includes('Price Alerts'), 'alerts view');
+  await waitFor(() => win.document.querySelector('form[data-form="add-alert"]'), 'alert form');
+
+  // 1) add an alert that is NOT met yet (AAPL demo price ~340, target 9999)
+  const form = win.document.querySelector('form[data-form="add-alert"]');
+  form.querySelector('[name="symbol"]').value = 'AAPL';
+  form.querySelector('[name="direction"]').value = 'above';
+  form.querySelector('[name="price"]').value = '9999';
+  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => win.StockPilot.state.alerts.length === 1, 'alert added via form');
+  const stored = JSON.parse(win.localStorage.getItem('sp_ai_alerts_v1'));
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].symbol, 'AAPL');
+  assert.equal(stored[0].direction, 'above');
+  assert.equal(stored[0].triggeredAt, null);
+  assert.ok(win.document.getElementById('main').innerHTML.includes('0 active · 1 alert') || win.document.getElementById('main').innerHTML.includes('1 active'));
+
+  // 2) add an alert whose condition is already met -> triggers immediately + toast
+  win.StockPilot.addAlert({ symbol: 'AAPL', direction: 'below', price: 9999 });
+  await waitFor(() => win.StockPilot.state.alerts.length === 2 && win.StockPilot.state.alerts[1].triggeredAt, 'alert triggered');
+  await waitFor(() => win.document.querySelector('.toast'), 'toast shown');
+  assert.ok(win.document.getElementById('toasts').textContent.includes('Alert triggered'));
+  await waitFor(() => win.document.getElementById('main').innerHTML.includes('1 active · 1 triggered'), 'triggered row rendered');
+
+  // 3) delete the active alert
+  const del = win.document.querySelector('#main [data-action="remove-alert"]');
+  assert.ok(del, 'delete button present');
+  del.click();
+  await waitFor(() => win.StockPilot.state.alerts.length === 1, 'alert removed');
+  assert.equal(win.StockPilot.state.alerts[0].triggeredAt != null, true);
+});
+
+test('backup export/import round-trips through the portfolio view', async () => {
+  win.StockPilot.state.watchlist = ['AAPL'];
+  win.StockPilot.state.portfolio = [];
+  win.StockPilot.state.alerts = [];
+  win.StockPilot.state.cash = 0;
+  win.document.querySelector('#tabs .tab[data-view="portfolio"]').click();
+  await waitFor(() => win.document.getElementById('main').innerHTML.includes('Backup &amp; restore'), 'backup controls');
+
+  // export produces a valid backup string (via the pure serializer the UI uses)
+  const { serializeBackup, parseBackup } = await import('../public/js/backup.js');
+  const json = serializeBackup({ watchlist: ['AAPL'], portfolio: [], cash: 0, alerts: [] });
+  assert.ok(parseBackup(json).watchlist.includes('AAPL'));
+
+  // import through the UI: feed a backup file into the hidden file input
+  const backup = {
+    app: 'stockpilot-ai',
+    version: 1,
+    watchlist: ['RELIANCE.NS', 'BTC-USD'],
+    portfolio: [{ id: 'h9', symbol: 'TCS.NS', qty: 4, avgCost: 4000 }],
+    cash: 2500,
+    alerts: [],
+  };
+  const file = new win.File([JSON.stringify(backup)], 'backup.json', { type: 'application/json' });
+  const input = win.document.getElementById('backup-file');
+  assert.ok(input, 'backup file input exists');
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await waitFor(() => win.StockPilot.state.watchlist.includes('BTC-USD'), 'backup imported into state');
+  assert.deepEqual(win.StockPilot.state.watchlist, ['RELIANCE.NS', 'BTC-USD']);
+  assert.equal(win.StockPilot.state.portfolio[0].symbol, 'TCS.NS');
+  assert.equal(win.StockPilot.state.cash, 2500);
+  assert.equal(JSON.parse(win.localStorage.getItem('sp_ai_watchlist_v1')).length, 2);
+  await waitFor(() => win.document.getElementById('toasts').textContent.includes('Backup restored'), 'restore toast');
 });
 
 test('watchlist toggle persists', async () => {

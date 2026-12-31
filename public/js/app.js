@@ -10,14 +10,17 @@ import {
 } from './api.js';
 import {
   renderDashboard, renderMarketView, renderCryptoView, renderPicksView, renderWatchlistView, renderPortfolioView,
-  esc, marketOfSymbol,
+  renderAlertsView, esc, marketOfSymbol,
 } from './views.js';
+import { createAlert, evaluateAlerts, activeCount, ALERT_LS_KEY } from './alerts.js';
+import { serializeBackup, parseBackup, backupFilename } from './backup.js';
 import { initDrawer, openDrawer, closeDrawer, onQuoteUpgrade } from './drawer.js';
 
 const LS_KEYS = {
   watchlist: 'sp_ai_watchlist_v1',
   portfolio: 'sp_ai_portfolio_v1',
   cash: 'sp_ai_cash_v1',
+  alerts: ALERT_LS_KEY,
 };
 
 const TABS = [
@@ -28,6 +31,7 @@ const TABS = [
   ['crypto', '₿', 'Crypto'],
   ['picks', '🤖', 'AI Picks'],
   ['watchlist', '⭐', 'Watchlist'],
+  ['alerts', '🔔', 'Alerts'],
   ['portfolio', '💼', 'Portfolio'],
 ];
 
@@ -62,6 +66,7 @@ const state = {
   watchlist: loadJson(LS_KEYS.watchlist, DEFAULT_WATCHLIST.slice()),
   portfolio: loadJson(LS_KEYS.portfolio, []),
   cash: Number(loadJson(LS_KEYS.cash, 0)) || 0,
+  alerts: loadJson(LS_KEYS.alerts, []),
   fx: { rates: {}, live: false, source: 'static' },
   regime: null,
   sort: { india: 'score', us: 'score', uk: 'score', crypto: 'score' },
@@ -96,6 +101,7 @@ function storeQuote(quote) {
   state.lastUpdated = Date.now();
   recomputeRegime();
   updateBanner();
+  checkAlerts(quote);
   scheduleRender();
 }
 
@@ -227,6 +233,7 @@ function ensureViewData(view, { force = false } = {}) {
     ['india', 'us', 'uk'].forEach((m) => loadMarket(m, { force }));
     loadCrypto({ force });
   } else if (view === 'watchlist') loadWatchlistQuotes({ force });
+  else if (view === 'alerts') loadAlertsQuotes({ force });
   else if (view === 'portfolio') loadPortfolioQuotes({ force });
 }
 
@@ -314,6 +321,10 @@ function renderTabs() {
   nav.innerHTML = TABS.map(([key, icon, label]) => {
     let badge = '';
     if (key === 'watchlist' && state.watchlist.length) badge = `<span class="tab-count">${state.watchlist.length}</span>`;
+    if (key === 'alerts') {
+      const n = activeCount(state.alerts);
+      if (n) badge = `<span class="tab-count tab-count-alert">${n}</span>`;
+    }
     if (key === 'portfolio' && state.portfolio.length) badge = `<span class="tab-count">${state.portfolio.length}</span>`;
     return `<button class="tab ${state.view === key ? 'active' : ''}" data-action="view" data-view="${key}">
       <span class="tab-ico">${icon}</span><span class="tab-lbl">${label}</span>${badge}
@@ -334,6 +345,7 @@ function render() {
     case 'crypto': html = renderCryptoView(state); break;
     case 'picks': html = renderPicksView(state); break;
     case 'watchlist': html = renderWatchlistView(state); break;
+    case 'alerts': html = renderAlertsView(state); break;
     case 'portfolio': html = renderPortfolioView(state); break;
     default: html = renderDashboard(state);
   }
@@ -367,6 +379,148 @@ function setView(view) {
   render();
   ensureViewData(view);
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ------------------------------------------------------------------ */
+/* Toasts                                                              */
+/* ------------------------------------------------------------------ */
+
+function showToast({ title, body = '', tone = 'info', timeout = 6000 }) {
+  const host = document.getElementById('toasts');
+  if (!host) return;
+  const el = document.createElement('div');
+  el.className = `toast toast-${tone}`;
+  el.innerHTML = `<b>${esc(title)}</b>${body ? `<span>${esc(body)}</span>` : ''}`;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 320);
+  }, timeout);
+}
+
+/* ------------------------------------------------------------------ */
+/* Alerts                                                              */
+/* ------------------------------------------------------------------ */
+
+/** Evaluate the user's alerts against one fresh quote; fire toasts on triggers. */
+function checkAlerts(quote) {
+  if (!state.alerts?.length || !quote) return;
+  const { triggered, updated } = evaluateAlerts(state.alerts, quote);
+  if (!triggered.length) return;
+  state.alerts = updated;
+  saveJson(LS_KEYS.alerts, state.alerts);
+  for (const a of triggered) {
+    showToast({
+      title: `🔔 Alert triggered · ${a.symbol}`,
+      body: `${a.direction === 'above' ? 'Rose above' : 'Fell below'} ${a.price} · now ${quote.price}`,
+      tone: 'alert',
+      timeout: 9000,
+    });
+  }
+  scheduleRender();
+}
+
+function addAlert({ symbol, direction, price, note }) {
+  let alert;
+  try {
+    alert = createAlert({ symbol, direction, price, note });
+  } catch (err) {
+    showToast({ title: 'Could not add alert', body: err.message, tone: 'error' });
+    return false;
+  }
+  state.alerts.push(alert);
+  saveJson(LS_KEYS.alerts, state.alerts);
+  showToast({ title: 'Alert added', body: `${alert.symbol} ${alert.direction} ${alert.price}`, tone: 'success' });
+  // make sure we have a quote to evaluate against right away
+  const q = state.quotes.get(alert.symbol);
+  if (q) checkAlerts(q);
+  else loadAlertsQuotes();
+  scheduleRender();
+  return true;
+}
+
+function removeAlert(id) {
+  state.alerts = (state.alerts || []).filter((a) => a.id !== id);
+  saveJson(LS_KEYS.alerts, state.alerts);
+  scheduleRender();
+}
+
+async function loadAlertsQuotes({ force = false } = {}) {
+  const symbols = [...new Set((state.alerts || []).map((a) => a.symbol))];
+  if (!symbols.length) return;
+  try {
+    const data = await loadQuotes(symbols, { range: '1y', force, onUpgrade: onAnyQuoteUpgrade });
+    data.quotes.forEach(storeQuote);
+  } catch {
+    /* alerts stay pending until data arrives */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Backup export / import                                              */
+/* ------------------------------------------------------------------ */
+
+function exportBackup() {
+  const json = serializeBackup({ watchlist: state.watchlist, portfolio: state.portfolio, cash: state.cash, alerts: state.alerts });
+  try {
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      throw new Error('Downloads are not supported in this environment');
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = backupFilename();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast({ title: 'Backup exported', body: backupFilename(), tone: 'success' });
+  } catch (err) {
+    showToast({ title: 'Export failed', body: err.message, tone: 'error' });
+  }
+}
+
+/** Read a File as text: File.text() in modern browsers, FileReader elsewhere. */
+function readFileText(file) {
+  if (file && typeof file.text === 'function') return file.text();
+  return new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Could not read that file'));
+      reader.readAsText(file);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function importBackupFile(file) {
+  if (!file) return;
+  try {
+    const text = await readFileText(file);
+    const data = parseBackup(text);
+    state.watchlist = data.watchlist;
+    state.portfolio = data.portfolio;
+    state.cash = data.cash;
+    state.alerts = data.alerts;
+    saveJson(LS_KEYS.watchlist, state.watchlist);
+    saveJson(LS_KEYS.portfolio, state.portfolio);
+    saveJson(LS_KEYS.cash, state.cash);
+    saveJson(LS_KEYS.alerts, state.alerts);
+    render();
+    loadPortfolioQuotes();
+    loadWatchlistQuotes();
+    loadAlertsQuotes();
+    showToast({
+      title: 'Backup restored',
+      body: `${data.watchlist.length} watchlist · ${data.portfolio.length} holdings · ${data.alerts.length} alerts`,
+      tone: 'success',
+    });
+  } catch (err) {
+    showToast({ title: 'Import failed', body: err.message, tone: 'error' });
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -510,6 +664,8 @@ function onGlobalClick(e) {
   if (action === 'refresh') return refreshAll();
   if (action === 'drawer-close') return closeDrawer();
   if (action === 'remove-holding') return removeHolding(el.dataset.id);
+  if (action === 'remove-alert') return removeAlert(el.dataset.id);
+  if (action === 'backup-export') return exportBackup();
 
   if (action === 'sort') {
     const market = el.dataset.market;
@@ -554,7 +710,26 @@ function onGlobalSubmit(e) {
     state.cash = Math.max(0, Number(fd.get('cash')) || 0);
     saveJson(LS_KEYS.cash, state.cash);
     render();
+  } else if (form.dataset.form === 'add-alert') {
+    const fd = new FormData(form);
+    const ok = addAlert({
+      symbol: fd.get('symbol'),
+      direction: fd.get('direction'),
+      price: fd.get('price'),
+      note: fd.get('note'),
+    });
+    if (ok) form.reset();
+    render();
   }
+}
+
+/** Handle the backup import file input (change event). */
+function onFilePicked(e) {
+  const input = e.target.closest('input[data-action="backup-import"]');
+  if (!input) return;
+  const file = input.files && input.files[0];
+  if (file) importBackupFile(file);
+  input.value = '';
 }
 
 async function refreshAll() {
@@ -585,8 +760,20 @@ async function boot() {
 
   // Wire events
   document.addEventListener('click', onGlobalClick);
-  document.addEventListener('change', onGlobalChange);
+  document.addEventListener('change', (e) => {
+    onGlobalChange(e);
+    onFilePicked(e);
+  });
   document.addEventListener('submit', onGlobalSubmit);
+  // keyboard accessibility for card-like elements (role="button" + tabindex)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target.closest('[role="button"][data-action]');
+    if (!el) return;
+    if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) return;
+    e.preventDefault();
+    el.click();
+  });
   document.addEventListener('sp:add-holding', (e) => {
     pendingHolding = e.detail;
     setView('portfolio');
@@ -662,6 +849,11 @@ window.StockPilot = {
   refreshAll,
   openDrawer,
   closeDrawer,
+  addAlert,
+  removeAlert,
+  exportBackup,
+  importBackupFile,
+  showToast,
   destroy() {
     timers.forEach((t) => clearInterval(t));
     if (renderTimer) clearTimeout(renderTimer);

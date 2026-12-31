@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { TTLCache, RateLimiter } from './lib/cache.js';
 import { createLimiter } from './lib/http.js';
-import { yahooChart, yahooSearch, yahooChartBreaker, yahooSearchBreaker } from './lib/yahoo.js';
+import { yahooChart, yahooSearch, yahooNews, yahooChartBreaker, yahooSearchBreaker, yahooNewsBreaker } from './lib/yahoo.js';
 import { coinGeckoMarkets, krakenMarkets, cryptoHistory, coinGeckoBreaker, krakenBreaker } from './lib/crypto.js';
 import { demoQuote, demoCryptoMarkets } from './lib/demo.js';
 import { isSafeSymbol, RANGES } from './shared/yahoo.js';
@@ -48,6 +48,7 @@ app.use((req, res, next) => {
 
 const chartCache = new TTLCache({ ttl: 90_000, max: 1200 }); // per-symbol quotes (1y candles)
 const searchCache = new TTLCache({ ttl: 10 * 60_000, max: 300 });
+const newsCache = new TTLCache({ ttl: 90_000, max: 120 }); // news changes often; short TTL
 const cryptoMarketsCache = new TTLCache({ ttl: 150_000, max: 4 });
 const cryptoHistoryCache = new TTLCache({ ttl: 10 * 60_000, max: 80 });
 
@@ -160,8 +161,8 @@ api.get('/health', (req, res) => {
     ok: true,
     time: Date.now(),
     mode,
-    providers: { yahoo, yahooSearch: yahooSearchBreaker.status(), coingecko: cg, kraken: kr },
-    caches: { charts: chartCache.size(), searches: searchCache.size(), cryptoMarkets: cryptoMarketsCache.size(), cryptoHistory: cryptoHistoryCache.size() },
+    providers: { yahoo, yahooSearch: yahooSearchBreaker.status(), yahooNews: yahooNewsBreaker.status(), coingecko: cg, kraken: kr },
+    caches: { charts: chartCache.size(), searches: searchCache.size(), news: newsCache.size(), cryptoMarkets: cryptoMarketsCache.size(), cryptoHistory: cryptoHistoryCache.size() },
   });
 });
 
@@ -236,6 +237,27 @@ api.get('/search', async (req, res, next) => {
   }
 });
 
+/** Keyless news headlines for a symbol (Yahoo search news). Offline -> empty list. */
+api.get('/news/:symbol', async (req, res, next) => {
+  try {
+    const symbol = String(req.params.symbol || '').toUpperCase();
+    if (!isSafeSymbol(symbol)) return res.status(400).json({ error: 'Invalid symbol' });
+    const key = `news:${symbol}`;
+    if (req.query.force === '1' || req.query.force === 'true') newsCache.invalidate(key);
+    const payload = await newsCache.remember(key, async () => {
+      try {
+        const items = await limitUpstream(() => yahooNews(symbol));
+        return { items, live: true, source: 'Yahoo Finance', query: symbol, time: Date.now() };
+      } catch (err) {
+        return { items: [], live: false, source: 'offline', query: symbol, time: Date.now(), providerError: err?.message || 'provider unavailable' };
+      }
+    });
+    res.json(payload);
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Crypto market list: CoinGecko keyless -> Kraken -> demo. */
 api.get('/crypto/markets', async (req, res, next) => {
   try {
@@ -270,6 +292,7 @@ api.get('/reference', (req, res) => {
 api.post('/refresh', (req, res) => {
   chartCache.clear();
   searchCache.clear();
+  newsCache.clear();
   cryptoMarketsCache.clear();
   cryptoHistoryCache.clear();
   res.json({ ok: true, time: Date.now() });

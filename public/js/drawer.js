@@ -4,7 +4,7 @@
  * re-renders when the demo quote gets upgraded to live data.
  */
 import {
-  loadQuote, loadCryptoHistory, backendRefresh,
+  loadQuote, loadCryptoHistory, loadNews,
 } from './api.js';
 import { analyze, smaSeries, bollingerSeries } from './ai-engine.js';
 import { mountChart } from './chart.js';
@@ -31,6 +31,7 @@ const ds = {
   showVol: true,
   loading: true,
   error: null,
+  news: { items: [], loading: true, live: false, source: '', error: null },
   chart: null,
   onToggleWatchlist: null,
   isStarred: () => false,
@@ -67,6 +68,7 @@ export function openDrawer(symbol) {
   ds.showVol = true;
   ds.loading = true;
   ds.error = null;
+  ds.news = { items: [], loading: true, live: false, source: '', error: null };
   ds.baseQuote = null;
   ds.chartQuote = null;
   ds.analysis = null;
@@ -80,6 +82,7 @@ export function closeDrawer() {
   ds.baseQuote = null;
   ds.chartQuote = null;
   ds.analysis = null;
+  ds.news = { items: [], loading: true, live: false, source: '', error: null };
   const el = document.getElementById('drawer');
   if (el) {
     el.classList.remove('open');
@@ -137,6 +140,27 @@ async function loadBase(symbol) {
     ds.error = err?.message || 'Failed to load quote';
     renderDrawer();
   }
+  loadNewsPanel(symbol);
+}
+
+/** Keyless related-news headlines (Yahoo search); upgrades to live in the browser. */
+async function loadNewsPanel(symbol) {
+  try {
+    const data = await loadNews(symbol, {
+      onUpgrade: (live) => {
+        if (ds.symbol !== symbol) return;
+        ds.news = { items: live.items || [], loading: false, live: true, source: live.source || '', error: null };
+        renderDrawer();
+      },
+    });
+    if (ds.symbol !== symbol) return;
+    ds.news = { items: data.items || [], loading: false, live: !!data.live, source: data.source || '', error: data.providerError || null };
+    renderDrawer();
+  } catch (err) {
+    if (ds.symbol !== symbol) return;
+    ds.news = { items: [], loading: false, live: false, source: '', error: err?.message || 'news unavailable' };
+    renderDrawer();
+  }
 }
 
 async function selectRange(range) {
@@ -162,15 +186,17 @@ async function selectRange(range) {
 
 async function refreshQuote() {
   if (!ds.symbol) return;
+  const symbol = ds.symbol;
   try {
-    await backendRefresh();
-    const quote = await loadQuote(ds.symbol, { range: '1y', force: true, onUpgrade: onQuoteUpgrade });
+    const quote = await loadQuote(symbol, { range: '1y', force: true, onUpgrade: onQuoteUpgrade });
+    if (ds.symbol !== symbol) return;
     ds.baseQuote = quote;
     ds.chartQuote = quote;
     ds.analysis = analyze(quote);
+    loadNewsPanel(symbol);
     renderDrawer();
   } catch {
-    /* ignore */
+    /* keep the previous quote */
   }
 }
 
@@ -358,6 +384,8 @@ function contentHtml() {
         </section>
       </div>
 
+      ${newsHtml()}
+
       <div class="drawer-foot">
         <button class="btn primary" data-action="drawer-add-portfolio" data-symbol="${esc(q.symbol)}" data-price="${q.price}">＋ Add to portfolio</button>
         <button class="btn" data-action="drawer-star">${ds.isStarred(q.symbol) ? '★ In watchlist' : '☆ Add to watchlist'}</button>
@@ -367,6 +395,40 @@ function contentHtml() {
       </div>`}
     </div>
   `;
+}
+
+/** Only allow http(s) links from news items. */
+function safeLink(url) {
+  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
+}
+
+function newsHtml() {
+  const news = ds.news || { items: [], loading: true, live: false, source: '' };
+  const items = news.items || [];
+  return `<section class="panel news-panel">
+    <div class="panel-head">
+      <h3>📰 Related news</h3>
+      <span class="muted">${news.live ? `${esc(news.source || 'live')} · ${esc(fmtRelative(Date.now()))}` : 'keyless · Yahoo search'}</span>
+    </div>
+    ${items.length
+      ? `<div class="news-list">
+          ${items.map((n) => {
+            const link = safeLink(n.link);
+            const inner = `${n.thumbnail ? `<img class="news-thumb" src="${esc(n.thumbnail)}" alt="" width="46" height="46" loading="lazy" referrerpolicy="no-referrer" />` : ''}
+              <div class="news-body">
+                <div class="news-title">${esc(n.title)}</div>
+                <div class="news-meta">${esc(n.publisher || '')}${n.publishedAt ? ` · ${esc(fmtRelative(n.publishedAt))}` : ''}${n.relatedTickers?.length ? ` · ${esc(n.relatedTickers.slice(0, 4).join(', '))}` : ''}</div>
+              </div>`;
+            return link
+              ? `<a class="news-item" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+              : `<div class="news-item">${inner}</div>`;
+          }).join('')}
+        </div>`
+      : news.loading
+        ? `<div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div>`
+        : `<p class="muted news-empty">News is only available with live data — this environment is offline. Run the app locally (<code>npm start</code>) to see headlines.</p>`}
+    <p class="disclaimer small">Headlines come from Yahoo Finance's keyless search endpoint and open in a new tab. StockPilot does not endorse third-party content.</p>
+  </section>`;
 }
 
 function indTile(label, value, sub = '', tone = '') {

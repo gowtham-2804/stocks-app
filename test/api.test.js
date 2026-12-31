@@ -97,6 +97,32 @@ test('GET /api/crypto/history/:id returns candles', async () => {
   assert.equal(bad.status, 400);
 });
 
+test('GET /api/news/:symbol returns keyless news or an honest offline payload', async () => {
+  const { status, body } = await get('/api/news/AAPL');
+  assert.equal(status, 200);
+  assert.ok(Array.isArray(body.items));
+  assert.equal(body.query, 'AAPL');
+  assert.equal(typeof body.live, 'boolean');
+  if (body.live) {
+    assert.ok(body.items.length > 0, 'live news items');
+    for (const n of body.items) {
+      assert.ok(n.title);
+      assert.ok(n.publisher);
+      assert.ok(n.link == null || /^https?:\/\//.test(n.link), 'links are http(s)');
+      assert.ok(n.publishedAt == null || Number.isFinite(n.publishedAt));
+    }
+  } else {
+    assert.equal(body.items.length, 0);
+    assert.equal(body.source, 'offline');
+  }
+  // cached second call
+  const again = await get('/api/news/AAPL');
+  assert.deepEqual(again.body.items, body.items);
+  // invalid symbol rejected
+  const bad = await get('/api/news/..%2F..%2Fetc');
+  assert.equal(bad.status, 400);
+});
+
 test('GET /api/reference returns market definitions', async () => {
   const { status, body } = await get('/api/reference');
   assert.equal(status, 200);

@@ -9,6 +9,9 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 - gives you an actionable **trade plan** (entry zone, ATR-based stop loss, targets, risk:reward, position size),
 - tracks a **watchlist** and a **portfolio** (live P&L in USD, AI portfolio review),
 - includes an **AI Picks screener** that ranks everything across all four markets,
+- shows **top movers + market breadth** on every market tab (and crypto breadth),
+- pulls **keyless related news headlines** for any ticker in the detail drawer,
+- has **price alerts** (browser-side, no accounts) and one-click **backup export/import** of your watchlist, portfolio, cash and alerts,
 - and keeps working **fully offline** with clearly-labelled deterministic demo data.
 
 > ⚠️ Educational tool — **not financial advice**. Data is delayed/indicative, from keyless public endpoints.
@@ -26,7 +29,7 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 61 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 81 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run dev     # auto-restart on file changes
 ```
 
@@ -45,9 +48,12 @@ Run it on your own machine (with internet) and every tab is **live** immediately
 | **Crypto** | Top 24 coins (CoinGecko keyless): price, 1h/24h/7d, market cap, volume, 7d sparkline + AI signal |
 | **AI Picks** | Every analysed symbol ranked by AI score — filter by market, signal, min score, risk, R:R |
 | **Watchlist** | ★ any asset from anywhere; stored in your browser (`localStorage`) |
-| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **AI portfolio review** |
+| **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills and in-app toasts when a level is crossed |
+| **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **AI portfolio review**, plus **backup export/import** |
 
-Every stock/index/coin card opens a **detail drawer**: interactive candlestick/line chart (1M–5Y) with SMA20/50, Bollinger Bands, volume, crosshair tooltip, **AI verdict** with factor breakdown, indicator tiles, support/resistance/pivots, and the trade plan.
+Every stock tab also shows a **market-stats strip**: market breadth (% of stocks above their 50-day average), the average AI score, and the top gainers / losers of the day (click a chip to open it). Crypto has the equivalent strip with 24h breadth, average move and top gainer/loser.
+
+Every stock/index/coin card opens a **detail drawer**: interactive candlestick/line chart (1M–5Y) with SMA20/50, Bollinger Bands, volume, crosshair tooltip, **AI verdict** with factor breakdown, indicator tiles, support/resistance/pivots, the trade plan, and **related news headlines** (keyless Yahoo search, live-upgraded in your browser).
 
 ---
 
@@ -59,6 +65,7 @@ Every data source in this project is **keyless**. Verified working on 2026-12-31
 |---|---|---|---|
 | US / UK / India stocks, indices, crypto candles + quotes | **Yahoo Finance** `v8/finance/chart` | ❌ none | Works for `AAPL`, `BP.L` (GBp), `RELIANCE.NS` (INR), `^NSEI`, `BTC-USD`. No CORS → server-side proxy |
 | Ticker search | **Yahoo Finance** `v1/finance/search` | ❌ none | Falls back to a local index of every known symbol |
+| News headlines | **Yahoo Finance** `v1/finance/search` with `newsCount>0` | ❌ none | Same keyless endpoint; title, publisher, link, thumbnail, relative time |
 | Crypto market caps, ranks, sparklines, history | **CoinGecko** keyless API | ❌ none | Shared-IP rate limit (~5–30 req/min) → cached 150 s |
 | Crypto fallback quotes | **Kraken** public API | ❌ none | One batch call for the whole crypto universe, CORS-enabled |
 | Browser-side live upgrade (when the server has no internet) | Yahoo via the **allorigins** public CORS proxy; CoinGecko/Kraken direct | ❌ none | Only used to replace demo data; all failed gracefully |
@@ -110,17 +117,20 @@ Every number in the verdict is computed from the candles — nothing is invented
 
 ```
 stocks-app/
-├── server.js                 Express API: /api/quote, /api/quotes, /api/search,
+├── server.js                 Express API: /api/quote, /api/quotes, /api/search, /api/news,
 │                             /api/crypto/markets, /api/crypto/history, /api/health, /api/refresh
+├── Dockerfile                production image (node:22-alpine, non-root, healthcheck)
+├── LICENSE                   MIT
+├── .github/workflows/ci.yml  CI: syntax check + tests on Node 20/22 + docker build
 ├── lib/
 │   ├── cache.js              TTL cache + single-flight + rate limiter
 │   ├── http.js               timeout fetch, concurrency limiter, circuit breaker
-│   ├── yahoo.js              Yahoo chart + search provider (keyless)
+│   ├── yahoo.js              Yahoo chart, search + news provider (keyless)
 │   ├── crypto.js             CoinGecko keyless → Kraken fallback provider
 │   └── demo.js               deterministic demo market-data generator (offline fallback)
 ├── shared/                   ESM modules shared by server AND browser
 │   ├── universe.js           curated tickers: India/US/UK/crypto, benchmarks, commodities
-│   ├── yahoo.js              URL builders + response parsers
+│   ├── yahoo.js              URL builders + response parsers (chart, search, news)
 │   └── format.js             currency/percent/compact formatters (handles GBp pence!)
 ├── public/
 │   ├── index.html            app shell
@@ -130,9 +140,11 @@ stocks-app/
 │       ├── api.js            data layer: backend → browser-direct upgrade → demo
 │       ├── ai-engine.js      the local AI: indicators → factors → verdict → trade plan → regime
 │       ├── chart.js          zero-dependency SVG candlestick chart with crosshair
-│       ├── drawer.js         detail drawer: chart + AI verdict + plan + levels
-│       └── views.js          HTML templates for every tab
-├── test/                     61 node:test suites (engine, data, API, jsdom UI smoke)
+│       ├── drawer.js         detail drawer: chart + AI verdict + plan + levels + news
+│       ├── alerts.js         price-alert logic (evaluate, distance, describe, sanitise)
+│       ├── backup.js         backup serialise/parse/validate
+│       └── views.js          HTML templates for every tab (+ market/crypto stats)
+├── test/                     81 node:test suites (engine, data, API, jsdom UI smoke, features)
 └── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
 ```
 
@@ -149,7 +161,8 @@ npm test
 - **AI engine**: SMA/EMA/RSI/MACD/Bollinger/ATR math, signal thresholds, bullish vs bearish scoring, plan invariants (stop below entry for longs, above for shorts, R:R > 0), determinism, market regime.
 - **Data layer**: demo generator (OHLC consistency, weekends, weekly bars, determinism), Yahoo parser (meta + candles + null bars + errors), formatters (₹ grouping, pence, tiny crypto), chart geometry/SVG, all views render without `undefined`/`NaN`.
 - **API**: every endpoint against a live ephemeral server, batch dedupe, bad-input rejection, caching, static assets, CORS.
-- **UI smoke**: boots the real `app.js` in jsdom against the real API — dashboard, all tabs, AI Picks, portfolio form, detail drawer (chart + AI verdict + trade plan), search, watchlist persistence.
+- **UI smoke**: boots the real `app.js` in jsdom against the real API — dashboard, all tabs, AI Picks, portfolio form, detail drawer (chart + AI verdict + trade plan + news panel), search, watchlist persistence, alerts (add → trigger → toast → delete) and backup export/import through the UI.
+- **Features** (`test/features.test.js`): news parsing from a Yahoo search fixture, alert validation/threshold/one-shot triggering/distance/sanitising, backup round-trip and rejection of non-backup files, top-mover ordering, movers excluding indices, market/crypto stat strips, alerts view (active + triggered + empty states), backup controls on the portfolio view.
 
 ## Notes & limits (honest fine print)
 
@@ -158,4 +171,6 @@ npm test
 - Quotes are **delayed/indicative**, not real-time exchange data.
 - LSE stocks are quoted in **pence** (`GBp`, e.g. `BP.L` = 575.70p) — the UI shows them as pence and converts to pounds only for USD portfolio totals.
 - Portfolio values are converted to USD with live FX (Yahoo) or static fallback rates; mixing currencies is approximate by nature.
+- **Price alerts run in your open browser tab** (polled every 60s with the other quotes) — they are a convenience, not a guaranteed notification service. Keep the tab open.
+- **News** comes from Yahoo Finance's keyless search endpoint. It opens in a new tab; StockPilot does not endorse third-party content. If the server can't reach Yahoo, the browser retries through the public allorigins proxy and labels the source accordingly.
 - This is an educational tool, **not financial advice**.

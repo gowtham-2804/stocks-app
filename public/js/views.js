@@ -3,6 +3,7 @@
  * Pure HTML-string builders; state is passed in, events are delegated by app.js.
  */
 import { MARKETS, UNIVERSE, BENCHMARKS, COMMODITIES, getBenchmarks } from '../../shared/universe.js';
+import { distanceToTrigger, describeAlert } from './alerts.js';
 import {
   fmtPrice, fmtChange, fmtPct, fmtCompact, fmtVolume, fmtDateTime, fmtRelative, clamp, cx,
 } from '../../shared/format.js';
@@ -89,6 +90,22 @@ export function marketOfSymbol(symbol) {
   if (s.startsWith('^')) return 'us';
   if (s.endsWith('=F') || s.endsWith('=X')) return 'global';
   return 'us';
+}
+
+/**
+ * Top movers from a list of quotes.
+ * Returns { gainers: [...], losers: [...] } sorted by changePct.
+ */
+export function topMovers(quotes, n = 3) {
+  const withChange = (quotes || []).filter((q) => q && q.changePct != null && Number.isFinite(Number(q.changePct)));
+  const sorted = withChange.slice().sort((a, b) => b.changePct - a.changePct);
+  const gainers = sorted.filter((q) => q.changePct > 0).slice(0, n);
+  const losers = sorted
+    .filter((q) => q.changePct < 0)
+    .slice()
+    .sort((a, b) => a.changePct - b.changePct)
+    .slice(0, n);
+  return { gainers, losers };
 }
 
 /** True for tradeable assets we show in AI Picks (stocks + crypto, not indices/FX). */
@@ -219,6 +236,8 @@ export function renderMarketView(state, marketKey) {
         return indexCard(q, q ? state.analyses.get(b.symbol) : null);
       }).join('')}
     </div>
+
+    ${renderMarketStats(state, marketKey)}
 
     <div class="section-head">
       <h3>AI-scored stocks</h3>
@@ -376,6 +395,8 @@ export function renderCryptoView(state) {
         <span class="src ${live ? 'src-live' : 'src-demo'}" title="${esc(crypto.source || '')}">${live ? `Live · ${esc(crypto.source || '')}` : 'Demo · upgrading…'}</span>
       </div>
     </div>
+
+    ${renderCryptoStats(state)}
 
     <section class="panel">
       <div class="panel-head">
@@ -601,6 +622,20 @@ export function renderPortfolioView(state) {
       <div class="panel stat"><span>Portfolio AI score</span><b>${aiScore != null ? `${aiScore}/100` : '—'}</b><small>${aiScore != null ? (aiScore >= 58 ? 'Buy' : aiScore >= 43 ? 'Hold' : 'Sell') + ' zone' : 'analyse a holding first'}</small></div>
     </div>
 
+    <section class="panel backup-panel">
+      <div class="panel-head">
+        <h3>Backup &amp; restore</h3>
+        <span class="muted">watchlist · portfolio · cash · alerts — one JSON file</span>
+      </div>
+      <div class="backup-row">
+        <button class="btn" data-action="backup-export">⬇ Export backup</button>
+        <label class="btn file-btn">⬆ Import backup
+          <input type="file" id="backup-file" accept="application/json,.json" data-action="backup-import" hidden />
+        </label>
+        <span class="muted small">Nothing leaves your browser — the file is created and read locally.</span>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <h3>Add a holding</h3>
@@ -654,6 +689,173 @@ export function renderPortfolioView(state) {
       <p class="disclaimer">Educational only — not personalised investment advice. Values in USD use ${fx.live ? 'live' : 'static'} FX rates${fx.live ? '' : ' (≈ ' + esc(JSON.stringify(fx.rates)) + ')'}.</p>
     </section>
     ` : ''}
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Market stats: breadth, avg AI score, top movers                     */
+/* ------------------------------------------------------------------ */
+
+export function renderMarketStats(state, marketKey) {
+  const entries = UNIVERSE[marketKey] || [];
+  const mstate = state.markets[marketKey] || {};
+  const quotes = Object.values(mstate.quotes || {}).filter((q) => entries.some((e) => e.symbol === q.symbol));
+  const analysed = entries.map((e) => state.analyses.get(e.symbol)).filter((a) => a && !a.insufficient);
+  const above = analysed.filter((a) => a.trend.medium === 'uptrend').length;
+  const breadth = analysed.length ? (above / analysed.length) * 100 : null;
+  const avgScore = analysed.length ? analysed.reduce((sum, a) => sum + a.score, 0) / analysed.length : null;
+  const movers = topMovers(quotes, 3);
+
+  const chip = (q) => `<button class="mover-chip" data-action="open" data-symbol="${esc(q.symbol)}" title="${esc(q.name || '')} · ${esc(fmtPrice(q.price, q.currency))}">
+      <b>${esc(q.symbol)}</b><span class="${q.changePct >= 0 ? 'up' : 'down'}">${fmtPct(q.changePct)}</span>
+    </button>`;
+
+  return `
+    <div class="market-stats">
+      <div class="ms-card">
+        <span>Market breadth</span>
+        <b>${breadth != null ? `${Math.round(breadth)}%` : '—'}</b>
+        <small>above their 50-day average</small>
+      </div>
+      <div class="ms-card">
+        <span>Avg AI score</span>
+        <b>${avgScore != null ? `${Math.round(avgScore)} / 100` : '—'}</b>
+        <small>across ${analysed.length} analysed stocks</small>
+      </div>
+      <div class="ms-card ms-movers">
+        <span>Top gainers today</span>
+        <div class="mover-list">${movers.gainers.length ? movers.gainers.map(chip).join('') : '<span class="muted">—</span>'}</div>
+      </div>
+      <div class="ms-card ms-movers">
+        <span>Top losers today</span>
+        <div class="mover-list">${movers.losers.length ? movers.losers.map(chip).join('') : '<span class="muted">—</span>'}</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Crypto stats: breadth of 24h moves + top movers                     */
+/* ------------------------------------------------------------------ */
+
+export function renderCryptoStats(state) {
+  const coins = (state.crypto && state.crypto.coins) || [];
+  if (!coins.length) return '';
+  const withChange = coins.filter((c) => Number.isFinite(Number(c.changePct24h)));
+  const up = withChange.filter((c) => c.changePct24h > 0).length;
+  const avg = withChange.length ? withChange.reduce((sum, c) => sum + c.changePct24h, 0) / withChange.length : null;
+  const sorted = withChange.slice().sort((a, b) => b.changePct24h - a.changePct24h);
+  const top = sorted[0];
+  const bottom = sorted[sorted.length - 1];
+
+  const chip = (c) => `<button class="mover-chip" data-action="open" data-symbol="${esc(c.symbol_yahoo || c.symbol)}" title="${esc(c.name || '')}">
+      <b>${esc(String(c.symbol).toUpperCase())}</b><span class="${c.changePct24h >= 0 ? 'up' : 'down'}">${fmtPct(c.changePct24h)}</span>
+    </button>`;
+
+  return `
+    <div class="market-stats">
+      <div class="ms-card">
+        <span>Crypto breadth</span>
+        <b>${withChange.length ? `${Math.round((up / withChange.length) * 100)}%` : '—'}</b>
+        <small>${up} of ${withChange.length} coins green over 24h</small>
+      </div>
+      <div class="ms-card">
+        <span>Avg 24h move</span>
+        <b>${avg != null ? fmtPct(avg) : '—'}</b>
+        <small>across the tracked top ${coins.length}</small>
+      </div>
+      <div class="ms-card ms-movers">
+        <span>Top gainer 24h</span>
+        <div class="mover-list">${top ? chip(top) : '<span class="muted">—</span>'}</div>
+      </div>
+      <div class="ms-card ms-movers">
+        <span>Top loser 24h</span>
+        <div class="mover-list">${bottom && bottom !== top ? chip(bottom) : '<span class="muted">—</span>'}</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* Alerts tab                                                          */
+/* ------------------------------------------------------------------ */
+
+export function renderAlertsView(state) {
+  const alerts = state.alerts || [];
+  const active = alerts.filter((a) => !a.triggeredAt);
+  const triggered = alerts.filter((a) => a.triggeredAt);
+  const options = [
+    ...state.watchlist.map((symbol) => ({ symbol, name: state.quotes.get(symbol)?.name || '' })),
+    ...UNIVERSE.india.slice(0, 12).map((e) => ({ symbol: e.symbol, name: e.name })),
+    ...UNIVERSE.us.slice(0, 12).map((e) => ({ symbol: e.symbol, name: e.name })),
+    ...UNIVERSE.crypto.slice(0, 8).map((e) => ({ symbol: e.symbol, name: e.name })),
+  ];
+  const seen = new Set();
+  const opts = options.filter((o) => (seen.has(o.symbol) ? false : seen.add(o.symbol)));
+
+  const row = (a) => {
+    const q = state.quotes.get(a.symbol);
+    const price = q?.price ?? null;
+    const currency = q?.currency || null;
+    const dist = price != null ? distanceToTrigger(a, price) : null;
+    const isTriggered = !!a.triggeredAt;
+    return `<tr class="${isTriggered ? 'alert-done' : ''}" data-action="open" data-symbol="${esc(a.symbol)}">
+      <td><div class="coin-id"><div><b>${esc(a.symbol)}</b><small>${esc(q?.name || a.note || 'Watchlist symbol')}</small></div></div></td>
+      <td><span class="alert-cond">${a.direction === 'above' ? '▲' : '▼'} ${esc(describeAlert(a))}${currency ? ` ${esc(currency)}` : ''}</span></td>
+      <td class="num">${price != null ? fmtPrice(price, currency) : '<span class="muted">—</span>'}</td>
+      <td class="num">${dist != null && !isTriggered ? `${dist >= 0 ? '+' : ''}${dist.toFixed(2)}%` : '—'}</td>
+      <td><span class="status-pill ${isTriggered ? 'done' : 'active'}">${isTriggered ? 'Triggered' : 'Active'}</span></td>
+      <td class="muted">${fmtDateTime(a.createdAt)}</td>
+      <td><button class="icon-btn danger" data-action="remove-alert" data-id="${esc(a.id)}" title="Delete alert" aria-label="Delete alert">✕</button></td>
+    </tr>`;
+  };
+
+  return `
+    <div class="view-head">
+      <div class="view-title">
+        <span class="flag">🔔</span>
+        <div>
+          <h2>Price Alerts <span class="count">${active.length} active · ${triggered.length} triggered</span></h2>
+          <p class="view-sub">Set a target price and get notified when it is hit. Alerts run entirely in your browser and are checked every time prices refresh (every 60s while the app is open). No account, no server, no keys.</p>
+        </div>
+      </div>
+      <div class="view-tools"><span class="muted">Stored locally (localStorage)</span></div>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h3>Add an alert</h3><span class="muted">Any ticker — stocks, indices or crypto</span></div>
+      <form class="alert-form" data-form="add-alert">
+        <input type="text" name="symbol" list="alert-symbols" placeholder="Symbol, e.g. RELIANCE.NS" required autocomplete="off" />
+        <datalist id="alert-symbols">${opts.map((o) => `<option value="${esc(o.symbol)}">${esc(o.name)}</option>`).join('')}</datalist>
+        <select name="direction" aria-label="Direction">
+          <option value="above">Price rises above</option>
+          <option value="below">Price falls below</option>
+        </select>
+        <input type="number" name="price" step="any" min="0" placeholder="Target price" required />
+        <input type="text" name="note" placeholder="Note (optional)" maxlength="140" />
+        <button class="btn primary" type="submit">Add alert</button>
+      </form>
+      <p class="muted small">Tip: open any symbol, note its price, and set the alert just above/below it. Triggered alerts stay in the list so you can see when they fired.</p>
+    </section>
+
+    ${alerts.length
+      ? `<section class="panel">
+          <div class="panel-head"><h3>Your alerts</h3><span class="muted">Click a row to open the symbol</span></div>
+          <div class="table-wrap">
+            <table class="data-table alert-table">
+              <thead><tr><th>Symbol</th><th>Condition</th><th class="num">Current price</th><th class="num">Distance</th><th>Status</th><th>Created</th><th></th></tr></thead>
+              <tbody>${[...active, ...triggered].map(row).join('')}</tbody>
+            </table>
+          </div>
+        </section>`
+      : `<section class="panel empty-panel">
+          <div class="empty-emoji">🔔</div>
+          <h3>No alerts yet</h3>
+          <p class="muted">Add a target price above and StockPilot will flag it the moment the quote crosses it.</p>
+          <button class="btn primary" data-action="view" data-view="watchlist">Pick from your watchlist</button>
+        </section>`}
+
+    <p class="disclaimer">Alerts are evaluated in this browser tab only — keep it open for checks to run. This is a convenience feature, not a guaranteed notification service.</p>
   `;
 }
 

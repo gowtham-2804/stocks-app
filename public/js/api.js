@@ -11,7 +11,7 @@
  *
  * No API keys are used anywhere.
  */
-import { buildYahooChartUrl, buildYahooSearchUrl, parseYahooChart, parseYahooSearch } from '../../shared/yahoo.js';
+import { buildYahooChartUrl, buildYahooSearchUrl, buildYahooNewsUrl, parseYahooChart, parseYahooSearch, parseYahooNews } from '../../shared/yahoo.js';
 import { UNIVERSE } from '../../shared/universe.js';
 
 const CG_TO_YAHOO = new Map(UNIVERSE.crypto.map((c) => [c.cg, c.symbol]));
@@ -93,7 +93,14 @@ export async function backendHealth() {
 }
 
 export async function backendRefresh() {
-  return getJson('/api/refresh', 6000).catch(() => fetch('/api/refresh', { method: 'POST' }).then((r) => r.json()));
+  const res = await fetchWithTimeout('/api/refresh', 6000, { method: 'POST' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function backendNews(symbol, { force = false } = {}) {
+  const params = force ? '?force=1' : '';
+  return getJson(`/api/news/${encodeURIComponent(symbol)}${params}`, 15000);
 }
 
 /* ------------------------------------------------------------------ */
@@ -278,6 +285,39 @@ export async function cryptoHistoryDirect(coinId, { days = 365, timeoutMs = 1000
     }
     throw err;
   }
+}
+
+/** Yahoo news through the browser proxy (CORS-friendly public endpoint). */
+export async function newsDirect(symbol, { timeoutMs = 10000 } = {}) {
+  const target = buildYahooNewsUrl(symbol, { newsCount: 8 });
+  let lastErr;
+  for (const proxy of PROXIES) {
+    try {
+      const res = await fetchWithTimeout(proxy.build(target), timeoutMs);
+      if (!res.ok) throw new Error(`proxy HTTP ${res.status}`);
+      const json = proxy.parse(await res.text());
+      return { items: parseYahooNews(json, 8), live: true, source: 'Yahoo Finance · browser proxy' };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('browser proxy failed');
+}
+
+/** News: backend first, browser-direct Yahoo second, empty when offline. */
+export async function loadNews(symbol, { force = false, onUpgrade } = {}) {
+  const data = await backendNews(symbol, { force });
+  if (!data.live) {
+    newsDirect(symbol)
+      .then((live) => {
+        data.items = live.items;
+        data.live = true;
+        data.source = live.source;
+        if (onUpgrade) onUpgrade(data);
+      })
+      .catch(() => {});
+  }
+  return data;
 }
 
 /* ------------------------------------------------------------------ */

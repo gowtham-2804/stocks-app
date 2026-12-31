@@ -30,6 +30,37 @@ export function buildYahooSearchUrl(query, { quotesCount = 12, host } = {}) {
   return `${h}/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=${quotesCount}&newsCount=0&enableFuzzyQuery=false&quotesQueryId=tss_match_phrase_query`;
 }
 
+/** News headlines matched to a query (same keyless search endpoint, newsCount > 0). */
+export function buildYahooNewsUrl(query, { newsCount = 8, host } = {}) {
+  const h = host || YAHOO_HOSTS[0];
+  return `${h}/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=1&newsCount=${newsCount}&enableFuzzyQuery=false&quotesQueryId=tss_match_phrase_query`;
+}
+
+/** Parse the `news` array of a Yahoo search response. */
+export function parseYahooNews(json, limit = 8) {
+  const news = Array.isArray(json?.news) ? json.news : [];
+  return news
+    .filter((n) => n && n.title)
+    .slice(0, limit)
+    .map((n) => {
+      const resolutions = n.thumbnail?.resolutions || [];
+      const thumb =
+        resolutions.find((r) => r.tag === '140x140')?.url ||
+        resolutions.find((r) => r.tag === 'original')?.url ||
+        resolutions[0]?.url ||
+        null;
+      return {
+        title: String(n.title),
+        publisher: n.publisher || 'Yahoo Finance',
+        link: typeof n.link === 'string' ? n.link : null,
+        publishedAt: n.providerPublishTime ? n.providerPublishTime * 1000 : null,
+        type: n.type || 'STORY',
+        thumbnail: thumb,
+        relatedTickers: Array.isArray(n.relatedTickers) ? n.relatedTickers.slice(0, 8) : [],
+      };
+    });
+}
+
 function roundTo(v, decimals = 4) {
   if (v == null || Number.isNaN(v)) return null;
   const f = 10 ** decimals;

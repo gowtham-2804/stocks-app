@@ -17,6 +17,26 @@ Researched and **live-tested on 2026-12-31** (requests made from outside the app
 | Crypto fallback (2nd) | `https://api.exchange.coinbase.com/products/BTC-USD/ticker` | ✅ **works, no key** | Spot ticker, CORS-enabled |
 | Browser CORS fallback | `https://api.allorigins.win/raw?url=<encoded>` | ✅ **works, no key** | Fetched Yahoo chart JSON through the proxy (needed because Yahoo sends **no CORS headers**) |
 
+### News headlines (added in round 2 — verified 2026-12-31)
+
+`GET https://query1.finance.yahoo.com/v1/finance/search?q=AAPL&quotesCount=1&newsCount=4&enableFuzzyQuery=false&quotesQueryId=tss_match_phrase_query`
+
+Returns a `news[]` array alongside quotes, with no key and no cookie:
+
+| Field | Meaning |
+|---|---|
+| `uuid`, `type` | story id and type (`STORY`, `VIDEO`, …) |
+| `title`, `publisher`, `link` | headline, outlet, external URL |
+| `providerPublishTime` | epoch **seconds** → multiply by 1000 for ms |
+| `thumbnail.resolutions[]` | array of `{ url, width, height, tag }`; tags like `original`, `140x140` (prefer `140x140`, then `original`) |
+| `relatedTickers[]` | symbols the story mentions (used as extra context in the drawer) |
+
+Design notes:
+- The server calls this through `lib/yahoo.js → yahooNews()` (own circuit breaker `yahooNewsBreaker`, 3 failures → 60 s cooldown) and caches for **90 s** (`newsCache`, max 120 entries).
+- `GET /api/news/:symbol` returns `{ items, live, source, query, time }`. When the provider is unreachable it returns `{ items: [], live: false, source: "offline", providerError }` — an honest empty state, never fake headlines.
+- If the server is offline (like the sandboxed preview), the browser retries the same URL through the allorigins proxy and labels the source `Yahoo Finance · browser proxy`; if that fails too the drawer shows a plain "news needs live data" note.
+- Links are validated client-side (`^https?://`) and opened with `target="_blank" rel="noopener noreferrer"`.
+
 ### Endpoints that do NOT work keyless (excluded on purpose)
 
 | Endpoint | Why it's out |
