@@ -14,6 +14,8 @@ import {
 } from './views.js';
 import { createAlert, evaluateAlerts, activeCount, ALERT_LS_KEY } from './alerts.js';
 import { serializeBackup, parseBackup, backupFilename } from './backup.js';
+import { portfolioCsv, watchlistCsv, csvFilename } from './csv.js';
+import { playChime, ALERT_SOUND_LS_KEY } from './chime.js';
 import { initDrawer, openDrawer, closeDrawer, onQuoteUpgrade } from './drawer.js';
 
 const LS_KEYS = {
@@ -21,6 +23,7 @@ const LS_KEYS = {
   portfolio: 'sp_ai_portfolio_v1',
   cash: 'sp_ai_cash_v1',
   alerts: ALERT_LS_KEY,
+  sound: ALERT_SOUND_LS_KEY,
 };
 
 const TABS = [
@@ -67,6 +70,7 @@ const state = {
   portfolio: loadJson(LS_KEYS.portfolio, []),
   cash: Number(loadJson(LS_KEYS.cash, 0)) || 0,
   alerts: loadJson(LS_KEYS.alerts, []),
+  sound: loadJson(LS_KEYS.sound, false) === true,
   fx: { rates: {}, live: false, source: 'static' },
   regime: null,
   sort: { india: 'score', us: 'score', uk: 'score', crypto: 'score' },
@@ -409,6 +413,7 @@ function checkAlerts(quote) {
   if (!triggered.length) return;
   state.alerts = updated;
   saveJson(LS_KEYS.alerts, state.alerts);
+  if (state.sound) playChime();
   for (const a of triggered) {
     const title = `🔔 Alert triggered · ${a.symbol}`;
     const body = `${a.direction === 'above' ? 'Rose above' : 'Fell below'} ${a.price} · now ${quote.price}`;
@@ -498,25 +503,61 @@ async function loadAlertsQuotes({ force = false } = {}) {
 /* Backup export / import                                              */
 /* ------------------------------------------------------------------ */
 
-function exportBackup() {
-  const json = serializeBackup({ watchlist: state.watchlist, portfolio: state.portfolio, cash: state.cash, alerts: state.alerts });
+/** Trigger a browser download of an in-memory text file. */
+function downloadText(filename, text, mime = 'text/plain;charset=utf-8') {
   try {
     if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
       throw new Error('Downloads are not supported in this environment');
     }
-    const blob = new Blob([json], { type: 'application/json' });
+    const blob = new Blob([text], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = backupFilename();
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    showToast({ title: 'Backup exported', body: backupFilename(), tone: 'success' });
+    return true;
   } catch (err) {
-    showToast({ title: 'Export failed', body: err.message, tone: 'error' });
+    showToast({ title: 'Download failed', body: err.message, tone: 'error' });
+    return false;
   }
+}
+
+function exportBackup() {
+  const json = serializeBackup({ watchlist: state.watchlist, portfolio: state.portfolio, cash: state.cash, alerts: state.alerts });
+  if (downloadText(backupFilename(), json, 'application/json')) {
+    showToast({ title: 'Backup exported', body: backupFilename(), tone: 'success' });
+  }
+}
+
+/** Portfolio CSV: one row per holding + a TOTAL row, local currency and USD. */
+function exportPortfolioCsv() {
+  const fx = state.fx?.rates || {};
+  const csv = portfolioCsv(state.portfolio, { quotes: state.quotes, analyses: state.analyses, fx });
+  const name = csvFilename('portfolio');
+  if (downloadText(name, csv, 'text/csv;charset=utf-8')) {
+    showToast({ title: 'Portfolio CSV exported', body: `${state.portfolio.length} holdings · ${name}`, tone: 'success' });
+  }
+}
+
+/** Watchlist CSV: one row per symbol with quote + AI columns. */
+function exportWatchlistCsv() {
+  const csv = watchlistCsv(state.watchlist, { quotes: state.quotes, analyses: state.analyses });
+  const name = csvFilename('watchlist');
+  if (downloadText(name, csv, 'text/csv;charset=utf-8')) {
+    showToast({ title: 'Watchlist CSV exported', body: `${state.watchlist.length} symbols · ${name}`, tone: 'success' });
+  }
+}
+
+/** Opt-in alert chime toggle (stored locally). */
+function toggleSound() {
+  state.sound = !state.sound;
+  saveJson(LS_KEYS.sound, state.sound);
+  if (state.sound) playChime();
+  showToast({ title: state.sound ? 'Alert chime on' : 'Alert chime off', body: state.sound ? 'A short two-note chime plays when an alert triggers.' : 'Toasts and notifications still work.', tone: 'info' });
+  scheduleRender();
 }
 
 /** Read a File as text: File.text() in modern browsers, FileReader elsewhere. */
@@ -705,6 +746,9 @@ function onGlobalClick(e) {
   if (action === 'remove-alert') return removeAlert(el.dataset.id);
   if (action === 'backup-export') return exportBackup();
   if (action === 'enable-notifications') return enableNotifications();
+  if (action === 'export-portfolio-csv') return exportPortfolioCsv();
+  if (action === 'export-watchlist-csv') return exportWatchlistCsv();
+  if (action === 'toggle-sound') return toggleSound();
 
   if (action === 'sort') {
     const market = el.dataset.market;
@@ -792,6 +836,17 @@ async function refreshAll() {
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
 
+/** Register the offline app-shell service worker (progressive enhancement). */
+function registerServiceWorker() {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return;
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  } catch {
+    /* offline shell is optional */
+  }
+}
+
 async function boot() {
   render();
   renderTabs();
@@ -805,6 +860,7 @@ async function boot() {
   });
   document.addEventListener('submit', onGlobalSubmit);
   // keyboard accessibility for card-like elements (role="button" + tabindex)
+  registerServiceWorker();
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const el = e.target.closest('[role="button"][data-action]');
@@ -892,6 +948,9 @@ window.StockPilot = {
   removeAlert,
   exportBackup,
   importBackupFile,
+  exportPortfolioCsv,
+  exportWatchlistCsv,
+  toggleSound,
   showToast,
   enableNotifications,
   destroy() {

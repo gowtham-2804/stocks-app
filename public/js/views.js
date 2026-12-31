@@ -544,7 +544,10 @@ export function renderWatchlistView(state) {
           <p class="view-sub">Saved in this browser. Click a card to open its full AI analysis.</p>
         </div>
       </div>
-      <div class="view-tools"><span class="muted">Stored locally (localStorage)</span></div>
+      <div class="view-tools">
+        <span class="muted">Stored locally (localStorage)</span>
+        ${list.length ? `<button class="btn" data-action="export-watchlist-csv" title="Download this watchlist as a CSV file">⬇ Export CSV</button>` : ''}
+      </div>
     </div>
     ${items.length
       ? `<div class="grid-cards">${items.map(({ quote, analysis }) => assetCard(quote, analysis, state)).join('')}</div>`
@@ -617,7 +620,10 @@ export function renderPortfolioView(state) {
           <p class="view-sub">Track what you own, see live P&amp;L in USD, and get an AI review of each position. Stored locally in this browser.</p>
         </div>
       </div>
-      <div class="view-tools"><span class="muted">FX: ${fx.live ? 'live' : 'static'} ${esc(fx.source || '')}</span></div>
+      <div class="view-tools">
+        <span class="muted">FX: ${fx.live ? 'live' : 'static'} ${esc(fx.source || '')}</span>
+        ${holdings.length ? `<button class="btn" data-action="export-portfolio-csv" title="Download holdings as a CSV file">⬇ Export CSV</button>` : ''}
+      </div>
     </div>
 
     <div class="summary-grid">
@@ -848,6 +854,7 @@ export function renderAlertsView(state) {
       </div>
       <div class="view-tools">
         <span class="muted">Stored locally (localStorage)</span>
+        <button class="btn" data-action="toggle-sound" aria-pressed="${state.sound ? 'true' : 'false'}">${state.sound ? '🔔 Chime on' : '🔕 Chime off'}</button>
         ${typeof Notification !== 'undefined'
           ? `<button class="btn" data-action="enable-notifications" ${Notification.permission === 'denied' ? 'disabled title="Notifications are blocked in this browser"' : ''}>${Notification.permission === 'granted' ? '🔔 Notifications on' : '🔔 Enable browser notifications'}</button>`
           : `<span class="muted small">Browser notifications not available here — in-app toasts still fire while the tab is open</span>`}
