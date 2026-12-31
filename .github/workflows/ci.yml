@@ -37,32 +37,8 @@ jobs:
           node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            python3 - <<'PY'
-lines = open('/tmp/test-output.txt').read().splitlines()
-blocks = []
-i = 0
-while i < len(lines) and len(blocks) < 2:
-    if lines[i].startswith('not ok '):
-        block = []
-        i += 1
-        while i < len(lines) and not lines[i].startswith('ok ') and not lines[i].startswith('not ok ') and lines[i].strip() not in ('# Subtest:', ''):
-            block.append(lines[i].strip())
-            if lines[i].strip() == '...':
-                break
-            i += 1
-        blocks.append(block)
-    i += 1
-emitted = 0
-for b in blocks:
-    for chunk_start in range(0, len(b), 6):
-        msg = ' | '.join(x for x in b[chunk_start:chunk_start + 6] if x)
-        if not msg:
-            continue
-        print(f'::error::{msg}')
-        emitted += 1
-        if emitted >= 9:
-            raise SystemExit
-PY
+            echo "aW1wb3J0IHN5cwpsaW5lcyA9IG9wZW4oJy90bXAvdGVzdC1vdXRwdXQudHh0JykucmVhZCgpLnNwbGl0bGluZXMoKQpibG9ja3MgPSBbXQppID0gMAp3aGlsZSBpIDwgbGVuKGxpbmVzKSBhbmQgbGVuKGJsb2NrcykgPCAyOgogICAgaWYgbGluZXNbaV0uc3RhcnRzd2l0aCgnbm90IG9rICcpOgogICAgICAgIGJsb2NrID0gW2xpbmVzW2ldLnN0cmlwKCldCiAgICAgICAgaSArPSAxCiAgICAgICAgd2hpbGUgaSA8IGxlbihsaW5lcykgYW5kIG5vdCBsaW5lc1tpXS5zdGFydHN3aXRoKCdvayAnKSBhbmQgbm90IGxpbmVzW2ldLnN0YXJ0c3dpdGgoJ25vdCBvayAnKToKICAgICAgICAgICAgYmxvY2suYXBwZW5kKGxpbmVzW2ldLnN0cmlwKCkpCiAgICAgICAgICAgIGlmIGxpbmVzW2ldLnN0cmlwKCkgPT0gJy4uLic6CiAgICAgICAgICAgICAgICBicmVhawogICAgICAgICAgICBpICs9IDEKICAgICAgICBibG9ja3MuYXBwZW5kKGJsb2NrKQogICAgaSArPSAxCmVtaXR0ZWQgPSAwCmZvciBiIGluIGJsb2NrczoKICAgIGZvciBzdGFydCBpbiByYW5nZSgwLCBsZW4oYiksIDUpOgogICAgICAgIG1zZyA9ICcgfCAnLmpvaW4oeCBmb3IgeCBpbiBiW3N0YXJ0OnN0YXJ0ICsgNV0gaWYgeCkKICAgICAgICBpZiBub3QgbXNnOgogICAgICAgICAgICBjb250aW51ZQogICAgICAgIHByaW50KGYnOjplcnJvcjo6e21zZ30nKQogICAgICAgIGVtaXR0ZWQgKz0gMQogICAgICAgIGlmIGVtaXR0ZWQgPj0gOToKICAgICAgICAgICAgcmFpc2UgU3lzdGVtRXhpdAo=" | base64 -d > /tmp/diag.py
+            python3 /tmp/diag.py
           fi
           exit $code
 
