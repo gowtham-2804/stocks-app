@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { buildYahooNewsUrl, parseYahooNews } from '../shared/yahoo.js';
 import {
   createAlert, alertMet, evaluateAlerts, activeAlerts, distanceToTrigger, describeAlert, sanitizeAlerts,
+  suggestLevels, recordTriggers, sanitizeHistory, HISTORY_LIMIT, ALERT_HISTORY_LS_KEY,
 } from '../public/js/alerts.js';
 import { serializeBackup, parseBackup, backupFilename } from '../public/js/backup.js';
 import { topMovers, renderAlertsView, renderMarketView, renderPortfolioView, renderWatchlistView, renderDashboard, renderCryptoView } from '../public/js/views.js';
@@ -205,6 +206,7 @@ test('serializeBackup → parseBackup round-trips user data', () => {
     portfolio: [{ id: 'h1', symbol: 'TCS.NS', qty: 5, avgCost: 4100, addedAt: 111 }],
     cash: 1200.5,
     alerts: [{ id: 'a1', symbol: 'AAPL', direction: 'above', price: 400, note: '', createdAt: 1, triggeredAt: null }],
+    history: [{ id: 'a1', symbol: 'AAPL', direction: 'above', price: 400, hitPrice: 401, triggeredAt: 1700000000000 }],
   };
   const json = serializeBackup(data);
   const parsed = JSON.parse(json);
@@ -213,6 +215,8 @@ test('serializeBackup → parseBackup round-trips user data', () => {
   assert.ok(parsed.exportedAt);
   const back = parseBackup(json);
   assert.deepEqual(back, { ...data, cash: 1200.5 });
+  assert.equal(back.history.length, 1);
+  assert.equal(back.history[0].hitPrice, 401);
 });
 
 test('parseBackup: rejects non-backups and sanitises bad rows', () => {
@@ -380,6 +384,37 @@ test('alerts view explains browser-notification support honestly', () => {
   assert.ok(!html.includes('data-action="enable-notifications"'));
 });
 
+test('alerts view renders the suggestion strip, trigger history and clear buttons', () => {
+  const state = buildState();
+  const withHistory = {
+    ...state,
+    history: [
+      { id: 'a1', symbol: 'AAPL', direction: 'above', price: 400, hitPrice: 402, triggeredAt: 1700000000000 },
+      { id: 'a2', symbol: 'MSFT', direction: 'below', price: 300, hitPrice: 299, triggeredAt: 1700000000000 },
+    ],
+  };
+  const html = renderAlertsView(withHistory);
+  assert.ok(html.includes('id="alert-suggestions"'), 'suggestion strip');
+  assert.ok(html.includes('Type a symbol to see suggested levels'));
+  assert.ok(html.includes('Trigger history'));
+  assert.ok(html.includes('AAPL') && html.includes('MSFT'));
+  assert.ok(html.includes('data-action="clear-alert-history"'));
+  assert.ok(html.includes('data-action="clear-triggered-alerts"'), 'clear-triggered button when something fired');
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'), `leaks: ${html.match(/.{0,40}(undefined|NaN).{0,40}/)?.[0]}`);
+  // no history, no triggered alerts -> neither panel nor buttons
+  const bare = renderAlertsView({ ...state, history: [], alerts: [] });
+  assert.ok(!bare.includes('Trigger history'));
+  assert.ok(!bare.includes('data-action="clear-triggered-alerts"'));
+  assert.ok(!bare.includes('data-action="clear-alert-history"'));
+  // the history is capped at 12 rows in the UI
+  const many = renderAlertsView({
+    ...withHistory,
+    history: Array.from({ length: 30 }, (_, i) => ({ id: `h${i}`, symbol: 'AAPL', direction: 'above', price: 400, hitPrice: 401, triggeredAt: 1700000000000 + i })),
+  });
+  assert.equal((many.match(/<tr data-action="open"/g) || []).length, 12, 'shows the latest 12');
+  assert.ok(many.includes('last 12 of 30'));
+});
+
 test('alerts view renders the add form, active + triggered rows and no leaks', () => {
   const state = buildState();
   const html = renderAlertsView(state);
@@ -412,4 +447,120 @@ test('dashboard still renders with the alerts field present', () => {
   const html = renderDashboard(state);
   assert.ok(html.includes('Market Dashboard'));
   assert.ok(!html.includes('undefined') && !html.includes('NaN'));
+});
+/* ------------------------------------------------------------------ */
+/* Suggested alert levels + triggered history                          */
+/* ------------------------------------------------------------------ */
+
+const AAPL_Q = () => {
+  const q = demoQuote('AAPL', { range: '1y' });
+  return { q, a: analyze(q) };
+};
+
+test('suggestLevels: offers levels on the correct side of the price, deduped and capped', () => {
+  const { q, a } = AAPL_Q();
+  const levels = suggestLevels(q, a);
+  assert.ok(levels.length >= 2 && levels.length <= 4, `got ${levels.length} levels`);
+  for (const l of levels) {
+    assert.ok(Number.isFinite(l.price) && l.price > 0, `bad price ${l.price}`);
+    if (l.direction === 'above') assert.ok(l.price > q.price, `${l.reason} ${l.price} should be above ${q.price}`);
+    else assert.ok(l.price < q.price, `${l.reason} ${l.price} should be below ${q.price}`);
+    assert.ok(l.reason && l.reason.length > 0);
+  }
+  // no near-duplicates on the same side
+  for (let i = 0; i < levels.length; i += 1) {
+    for (let j = i + 1; j < levels.length; j += 1) {
+      if (levels[i].direction !== levels[j].direction) continue;
+      assert.ok(Math.abs(levels[i].price - levels[j].price) / levels[i].price >= 0.0025, 'duplicate level');
+    }
+  }
+  // includes the ±5% anchors unless closer named levels crowd them out
+  const pct = levels.filter((l) => l.reason.includes('from here'));
+  assert.ok(pct.length >= 1, 'at least one ±pct anchor');
+});
+
+test('suggestLevels: 52-week range and pivots are used when they are the nearest levels', () => {
+  const { q, a } = AAPL_Q();
+  // a hand-built quote whose 52-week high/low sit just above/below the price
+  const custom = {
+    ...q,
+    price: 100,
+    week52High: 104,
+    week52Low: 96,
+  };
+  const levels = suggestLevels(custom, null);
+  const reasons = levels.map((l) => l.reason);
+  assert.ok(reasons.includes('52-week high'), `reasons: ${reasons.join(', ')}`);
+  assert.ok(reasons.includes('52-week low'), `reasons: ${reasons.join(', ')}`);
+  assert.equal(levels.find((l) => l.reason === '52-week high').direction, 'above');
+  assert.equal(levels.find((l) => l.reason === '52-week low').direction, 'below');
+  assert.ok(levels.find((l) => l.reason === '52-week high').price > 100);
+});
+
+test('suggestLevels: honours `max` and returns [] without a usable quote', () => {
+  const { q, a } = AAPL_Q();
+  assert.equal(suggestLevels(q, a, { max: 2 }).length, 2);
+  assert.deepEqual(suggestLevels(null, null), []);
+  assert.deepEqual(suggestLevels({ price: 0 }, null), []);
+  assert.deepEqual(suggestLevels({ price: 'abc' }, null), []);
+  // a quote with no 52-week range still gets the ±pct anchors
+  const bare = { price: 50 };
+  const levels = suggestLevels(bare, null);
+  assert.equal(levels.length, 2);
+  assert.ok(levels.every((l) => l.reason.includes('from here')));
+  assert.ok(Math.abs(levels.find((l) => l.direction === 'above').price - 52.5) < 1e-9);
+});
+
+test('recordTriggers: newest first, deduped by alert id, capped, ignores junk', () => {
+  assert.deepEqual(recordTriggers([], []), []);
+  const one = recordTriggers([], { id: 'a1', symbol: 'aapl', direction: 'above', price: 400, hitPrice: 401, triggeredAt: 10 });
+  assert.equal(one.length, 1);
+  assert.equal(one[0].symbol, 'AAPL');
+  assert.equal(one[0].hitPrice, 401);
+  const two = recordTriggers(one, { id: 'a2', symbol: 'MSFT', direction: 'below', price: 300, hitPrice: 299, triggeredAt: 20 });
+  assert.deepEqual(two.map((h) => h.symbol), ['MSFT', 'AAPL'], 'newest first');
+  // re-recording the same alert id replaces it instead of duplicating
+  const again = recordTriggers(two, { id: 'a1', symbol: 'AAPL', direction: 'above', price: 400, hitPrice: 402, triggeredAt: 30 });
+  assert.equal(again.length, 2);
+  assert.equal(again[0].id, 'a1');
+  assert.equal(again[0].hitPrice, 402);
+  // junk entries are dropped
+  assert.equal(recordTriggers([], [{ symbol: 'AAPL', price: -1 }, null, { symbol: 42, price: 5 }]).length, 0);
+  // capped at HISTORY_LIMIT
+  const many = recordTriggers([], Array.from({ length: HISTORY_LIMIT + 25 }, (_, i) => ({
+    id: `x${i}`, symbol: 'AAPL', direction: 'above', price: 400, hitPrice: 401, triggeredAt: 1000 + i,
+  })));
+  assert.equal(many.length, HISTORY_LIMIT);
+  assert.equal(many[0].triggeredAt, 1000 + HISTORY_LIMIT + 24);
+});
+
+test('sanitizeHistory: repairs storage / backup rows and caps the list', () => {
+  assert.deepEqual(sanitizeHistory(null), []);
+  assert.deepEqual(sanitizeHistory('nope'), []);
+  const clean = sanitizeHistory([
+    { symbol: ' aapl ', direction: 'sideways', price: '400', hitPrice: '401', triggeredAt: 5 },
+    { symbol: 'MSFT', price: 300, triggeredAt: 9 },
+    { symbol: 'BAD', price: 0 },
+    { price: 10 },
+    null,
+  ]);
+  assert.deepEqual(clean.map((h) => h.symbol), ['MSFT', 'AAPL']);
+  assert.equal(clean[1].direction, 'above');
+  assert.equal(clean[1].price, 400);
+  assert.equal(clean[1].hitPrice, 401);
+  assert.ok(clean[1].id);
+  assert.equal(clean[0].hitPrice, null);
+  assert.equal(ALERT_HISTORY_LS_KEY, 'sp_ai_alert_history_v1');
+});
+
+test('parseBackup: history is optional, sanitised and capped', () => {
+  const base = { app: 'stockpilot-ai', watchlist: [], portfolio: [], alerts: [], cash: 0 };
+  assert.deepEqual(parseBackup(JSON.stringify(base)).history, [], 'old backups have no history');
+  const parsed = parseBackup(JSON.stringify({
+    ...base,
+    history: [{ symbol: 'aapl', direction: 'above', price: 400, hitPrice: 401, triggeredAt: 7 }, { symbol: 'X', price: 0 }, null],
+  }));
+  assert.equal(parsed.history.length, 1);
+  assert.equal(parsed.history[0].symbol, 'AAPL');
+  assert.equal(parsed.history[0].hitPrice, 401);
 });

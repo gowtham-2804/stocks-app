@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **155 automated tests** plus a **23-step end-to-end UI audit** and a **100× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **162 automated tests** plus a **23-step end-to-end UI audit** and a **100× soak run**.
 
 ---
 
@@ -51,7 +51,7 @@ Express server (server.js)
 
 | Check | How | Result |
 |---|---|---|
-| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **155 pass, 0 fail** |
+| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **162 pass, 0 fail** |
 | End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh + the `/` search shortcut) | **23/23 steps, 0 errors** |
 | Soak (100×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **100/100 clean, 0 5xx, p50 ≈ 26 ms, RSS delta ≈ 33 MB** |
 | Live provider paths | `test/live-path.test.js` — stubbed Yahoo/CoinGecko/Kraken payloads through the real endpoints (incl. 429 → Kraken fallback and breaker opening) | **9/9 pass** |
@@ -74,7 +74,7 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 ```bash
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
-npm test             # 155 tests
+npm test             # 162 tests
 npm run audit        # 23-step UI audit (jsdom walk)
 npm run soak         # 30× soak: tests + audit, API burst, static assets, memory (CI runs 3×)
 npm run lint         # syntax check
@@ -86,7 +86,7 @@ docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 - **Data** is delayed/indicative from unofficial keyless endpoints; Yahoo may throttle (429) — the app caches aggressively and falls back to labelled demo data.
 - **Market sessions** use regular exchange hours; **exchange holidays are not modelled** (weekends only).
 - **News sentiment** is a transparent keyword lexicon with negation handling — not an LLM, not a prediction.
-- **Price alerts** are evaluated in the open browser tab (every 60s); notifications require permission; alerts are a convenience, not a guaranteed service.
+- **Price alerts** are evaluated in the open browser tab (every 60s); notifications require permission; alerts are a convenience, not a guaranteed service. **Suggested levels** come from the symbol's own technical levels (not a forecast), and the trigger history is local to the browser (capped at 60 entries).
 - **Portfolio FX** uses live rates when available, static fallbacks otherwise; mixing currencies is approximate.
 - **Portfolio risk** volatility/correlation come from daily closes only (no dividends, no FX hedging, no interest rates), estimated over the last ~1 year of overlapping sessions; when any pair cannot be measured the panel falls back to the USD-weighted average and says so. It is a read-out, not a VaR/stress model.
 - **Browser-direct upgrade** relies on a public CORS proxy (allorigins) when the server itself is offline — a privacy caveat, clearly labelled in the UI.

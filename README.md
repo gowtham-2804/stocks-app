@@ -11,7 +11,7 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 - includes an **AI Picks screener** that ranks everything across all four markets,
 - shows **top movers + market breadth** on every market tab (and crypto breadth),
 - pulls **keyless related news headlines** for any ticker in the detail drawer,
-- has **price alerts** (browser-side, no accounts, optional desktop notifications) and one-click **backup export/import** of your watchlist, portfolio, cash and alerts,
+- has **price alerts** (browser-side, no accounts, optional desktop notifications, **suggested levels** from each symbol's own 52-week range/pivots/support-resistance, and a local **trigger history**) and one-click **backup export/import** of your watchlist, portfolio, cash, alerts and alert history,
 - shows **market session clocks** (open/closed per exchange, with countdowns) and a **news mood** score computed from headlines with a tiny local sentiment lexicon,
 - installs as a **PWA** with an **offline app shell** (service worker) and needs no build step,
 - exports your **portfolio and watchlist as CSV** (spreadsheet-safe, USD + local currency) and can **chime** on triggered alerts (opt-in),
@@ -27,7 +27,7 @@ Every release is documented in [`CHANGELOG.md`](CHANGELOG.md) (semantic versioni
 
 ## Manager review brief
 
-A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (155 tests · 23-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (162 tests · 23-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
 
 ---
 
@@ -42,7 +42,7 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 155 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 162 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run soak    # 30x soak: full tests + UI audit each run, 340-request API burst, static assets, memory
 npm run audit   # 23-step UI audit: boots the real app in jsdom and walks every tab + interaction
 npm run lint    # syntax-check every JS file
@@ -64,7 +64,7 @@ Run it on your own machine (with internet) and every tab is **live** immediately
 | **Crypto** | “Trades 24/7” badge + top 24 coins (CoinGecko keyless): price, 1h/24h/7d, market cap, volume, 7d sparkline + AI signal |
 | **AI Picks** | Every analysed symbol ranked by AI score — filter by market, signal, min score, risk, R:R |
 | **Watchlist** | ★ any asset from anywhere; stored in your browser (`localStorage`); **⬇ Export CSV** |
-| **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills, in-app toasts, optional **desktop notifications** and an opt-in **chime** when a level is crossed |
+| **Alerts** | 🔔 price alerts (above/below a target) with distance-to-trigger, status pills, in-app toasts, optional **desktop notifications**, an opt-in **chime**, **suggested levels** (52-week high/low, pivots R1/S1, nearest support/resistance, ±5%) that fill the form on click, and a **trigger history** of what fired and at what price |
 | **Portfolio** | Add holdings (qty + avg cost) → live P&L in USD, day move, weights, **portfolio risk** (covariance-based volatility from daily returns, max drawdown, Sharpe proxy, effective holdings, diversification ratio, **correlation heatmap**, per-holding share of risk), **AI portfolio review**, **backup export/import** and **⬇ Export CSV** (local + USD columns, TOTAL row) |
 
 Tip: press **`/`** anywhere to jump to the search box, and `Esc` to close the search results or the detail drawer.
@@ -166,13 +166,13 @@ stocks-app/
 │       ├── chart.js          zero-dependency SVG candlestick chart with crosshair
 │       ├── risk.js           portfolio risk: covariance vol, correlation matrix, drawdown, Sharpe, effective holdings
 │       ├── drawer.js         detail drawer: chart + AI verdict + plan + levels + news
-│       ├── alerts.js         price-alert logic (evaluate, distance, describe, sanitise)
+│       ├── alerts.js         price alerts: evaluate, distance, suggested levels, trigger history, sanitise
 │       ├── sentiment.js      tiny local news-sentiment lexicon (scores headlines -1..1)
 │       ├── csv.js            portfolio/watchlist CSV export (quoting + formula-injection guard)
 │       ├── chime.js          opt-in WebAudio alert chime (two notes, no files)
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     155 node:test suites (engine, data, API, live-path, session, csv, risk, jsdom UI smoke, features)
+├── test/                     162 node:test suites (engine, data, API, live-path, session, csv, risk, jsdom UI smoke, features)
 ├── scripts/audit.js          23-step end-to-end UI audit (jsdom walk of every tab + interaction)
 ├── scripts/soak.js           soak runner: N× tests + audit, API concurrency burst, static assets, memory
 ├── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
@@ -193,7 +193,7 @@ npm test
 - **Data layer**: demo generator (OHLC consistency, weekends, weekly bars, determinism), Yahoo parser (meta + candles + null bars + errors), formatters (₹ grouping, pence, tiny crypto), chart geometry/SVG, all views render without `undefined`/`NaN`.
 - **API**: every endpoint against a live ephemeral server, batch dedupe, bad-input rejection, caching, static assets, CORS.
 - **UI smoke**: boots the real `app.js` in jsdom against the real API — dashboard, all tabs, AI Picks, portfolio form, detail drawer (chart + AI verdict + trade plan + news panel), search, watchlist persistence, alerts (add → trigger → toast → delete) and backup export/import through the UI.
-- **Features** (`test/features.test.js`): news parsing from a Yahoo search fixture, sentiment scoring (positive/negative/negated headlines, summary labels), alert validation/threshold/one-shot triggering/distance/sanitising, backup round-trip and rejection of non-backup files, top-mover ordering, movers excluding indices, market/crypto stat strips, session badges on every view, alerts view (active + triggered + empty states), backup controls on the portfolio view.
+- **Features** (`test/features.test.js`): news parsing from a Yahoo search fixture, sentiment scoring (positive/negative/negated headlines, summary labels), alert validation/threshold/one-shot triggering/distance/sanitising, suggested alert levels (correct side, deduped, capped), trigger history (dedupe/cap/sanitise), backup round-trip and rejection of non-backup files, top-mover ordering, movers excluding indices, market/crypto stat strips, session badges on every view, alerts view (active + triggered + empty states), backup controls on the portfolio view.
 - **Server hardening**: security headers (`nosniff`, referrer policy), JSON 404 for unknown API routes (SPA fallback preserved for the app shell), friendly `400 Invalid JSON body` on malformed JSON, real port logging, graceful SIGINT/SIGTERM shutdown.
 - **CSV** (`test/csv.test.js`): cell quoting, formula-injection guard (text `-cmd` prefixed, negative numbers left numeric), CRLF output, portfolio rows with FX conversion + weights + TOTAL row, avgCost fallback, watchlist rows/markets, dated filename sanitisation.
 - **Sessions** (`test/session.test.js`): timezone-aware open/closed status and countdowns for NSE/BSE (IST), NYSE/NASDAQ (ET, incl. DST), LSE (GMT/BST), weekend rollover to Monday, 24/7 crypto, duration formatting, invalid input.
@@ -204,7 +204,7 @@ npm test
 - **Portfolio risk** (`test/risk.test.js`): `portfolioRisk()` weighted volatility / max drawdown / 1-year return / Sharpe proxy, inverse-Herfindahl effective holdings, per-holding share of risk (sums to 100), holdings without history excluded from the weighted figures, `trailingReturn()`, risk-label and score thresholds, and an end-to-end run over real demo quotes + analyses.
 - **Correlation & covariance risk** (`test/risk.test.js`): `dailyReturns()` / `annualisedFromReturns()` / `correlationOf()` (Pearson on timestamp-aligned daily returns, `null` below 30 overlapping sessions or for a flat leg) and `covarianceRisk()` — covariance volatility σ = √(wᵀΣw), Euler risk contributions that sum to 100, diversification ratio, and a strict fallback to the weighted average whenever any pair cannot be measured or fewer than two holdings have history.
 - **Soak** (`npm run soak`, 30× locally / 3× in CI): repeats the full test suite + UI audit, checks every `index.html` ref and manifest icon returns 200, bursts 340 API requests at 24-way concurrency (all statuses correct, 0 5xx, p50 ≈ 35 ms), and samples server memory.
-- **UI audit** (`npm run audit`, also in CI): boots the real `app.js` in jsdom against the real API and walks every tab plus search (incl. empty-symbol Enter and the `/` shortcut), card click, keyboard activation, sort, picks filter, star toggle, holdings, cash, alerts (add/trigger/toast/chime/remove), backup reject + restore, CSV + backup downloads and refresh — failing on any leaked `undefined`/`NaN`, timeout or collected error.
+- **UI audit** (`npm run audit`, also in CI): boots the real `app.js` in jsdom against the real API and walks every tab plus search (incl. empty-symbol Enter and the `/` shortcut), card click, keyboard activation, sort, picks filter, star toggle, holdings, cash, alerts (add/trigger/toast/chime/remove, suggested-level chips filling the form, trigger history + clear), backup reject + restore, CSV + backup downloads and refresh — failing on any leaked `undefined`/`NaN`, timeout or collected error.
 
 ## Notes & limits (honest fine print)
 
@@ -213,7 +213,7 @@ npm test
 - Quotes are **delayed/indicative**, not real-time exchange data.
 - LSE stocks are quoted in **pence** (`GBp`, e.g. `BP.L` = 575.70p) — the UI shows them as pence and converts to pounds only for USD portfolio totals.
 - Portfolio values are converted to USD with live FX (Yahoo) or static fallback rates; mixing currencies is approximate by nature.
-- **Price alerts run in your open browser tab** (polled every 60s with the other quotes) — they are a convenience, not a guaranteed notification service. Keep the tab open; optional desktop notifications need your browser's permission.
+- **Price alerts run in your open browser tab** (polled every 60s with the other quotes) — they are a convenience, not a guaranteed notification service. Keep the tab open; optional desktop notifications need your browser's permission. The trigger history is local to this browser and capped at 60 entries.
 - **Market sessions** are the regular exchange hours (India 09:15–15:30 IST, US 09:30–16:00 ET, UK 08:00–16:30 local, crypto 24/7), computed from your device's timezone database. **Exchange holidays are not modelled** (weekends only).
 - **Offline shell**: the service worker is **network-first** for same-origin files (fresh code when online, cached shell when offline) and **never caches `/api/*`** — market data must always be live. Bump `VERSION` in `public/sw.js` when the shell changes. It only registers on `https:`/`http:` origins.
 - **CSV export** runs fully in the browser; text cells starting with `= + - @` get an apostrophe prefix so a malicious name can't execute as a spreadsheet formula (numeric cells are left numeric).

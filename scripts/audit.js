@@ -326,8 +326,38 @@ await step('alerts: add, trigger, toast, chime toggle, remove', async () => {
     await sleep(80);
   }
 
+  // suggested levels follow the typed symbol and fill the form when clicked
+  const symInput = win.document.querySelector('form[data-form="add-alert"] [name="symbol"]');
+  symInput.value = 'AAPL';
+  symInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+  await waitFor(() => win.document.querySelector('#alert-suggestions .suggest-chip'), 'suggested levels');
+  const chips = [...win.document.querySelectorAll('#alert-suggestions .suggest-chip')];
+  if (chips.length < 2) throw new Error(`expected suggested levels, got ${chips.length}`);
+  const firstChip = chips[0];
+  const priceInput = win.document.querySelector('form[data-form="add-alert"] [name="price"]');
+  const dirSelect = win.document.querySelector('form[data-form="add-alert"] [name="direction"]');
+  firstChip.click();
+  if (!priceInput.value) throw new Error('suggested level did not fill the price field');
+  if (!['above', 'below'].includes(dirSelect.value)) throw new Error('suggested level did not set the direction');
+  const filledPrice = Number(priceInput.value);
+  if (!(filledPrice > 0)) throw new Error(`suggested price is not a number: ${priceInput.value}`);
+
+  // the trigger above is recorded in the local history panel
+  await waitFor(() => main().includes('Trigger history'), 'alert history panel');
+  const history = main().slice(main().indexOf('Trigger history'));
+  if (!/AAPL/.test(history)) throw new Error('trigger history is missing the fired alert');
+  if (/NaN|undefined/.test(history.slice(0, 600))) throw new Error('trigger history leaked NaN/undefined');
+  if (!win.StockPilot.state.history.length) throw new Error('state.history is empty after a trigger');
+
   for (const a of [...win.StockPilot.state.alerts]) win.StockPilot.removeAlert(a.id);
   await waitFor(() => win.StockPilot.state.alerts.length === 0, 'alerts cleared');
+  // clearing the history works and persists
+  const clearHistoryBtn = win.document.querySelector('[data-action="clear-alert-history"]');
+  if (clearHistoryBtn) {
+    clearHistoryBtn.click();
+    await waitFor(() => win.StockPilot.state.history.length === 0, 'history cleared');
+    if (win.localStorage.getItem('sp_ai_alert_history_v1') !== '[]') throw new Error('history clear not persisted');
+  }
   assertNoLeaks('alerts view', main());
 });
 

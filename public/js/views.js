@@ -940,12 +940,13 @@ export function renderAlertsView(state) {
         <input type="text" name="note" placeholder="Note (optional)" maxlength="140" />
         <button class="btn primary" type="submit">Add alert</button>
       </form>
-      <p class="muted small">Tip: open any symbol, note its price, and set the alert just above/below it. Triggered alerts stay in the list so you can see when they fired.</p>
+      <div class="suggest-row" id="alert-suggestions"><span class="muted small">Type a symbol to see suggested levels (52-week range, pivots, support/resistance, ±5%).</span></div>
+      <p class="muted small">Tip: pick a suggested level to fill the form, or open any symbol and note its price. Triggered alerts stay in the list so you can see when they fired.</p>
     </section>
 
     ${alerts.length
       ? `<section class="panel">
-          <div class="panel-head"><h3>Your alerts</h3><span class="muted">Click a row to open the symbol</span></div>
+          <div class="panel-head"><h3>Your alerts</h3><span class="muted">Click a row to open the symbol</span>${triggered.length ? '<button class="btn small" data-action="clear-triggered-alerts">Clear triggered</button>' : ''}</div>
           <div class="table-wrap">
             <table class="data-table alert-table">
               <thead><tr><th>Symbol</th><th>Condition</th><th class="num">Current price</th><th class="num">Distance</th><th>Status</th><th>Created</th><th></th></tr></thead>
@@ -959,6 +960,25 @@ export function renderAlertsView(state) {
           <p class="muted">Add a target price above and StockPilot will flag it the moment the quote crosses it.</p>
           <button class="btn primary" data-action="view" data-view="watchlist">Pick from your watchlist</button>
         </section>`}
+
+    ${(state.history || []).length ? `<section class="panel">
+        <div class="panel-head"><h3>Trigger history</h3><span class="muted">last ${Math.min((state.history || []).length, 12)} of ${(state.history || []).length} · stored in this browser</span><button class="btn small" data-action="clear-alert-history">Clear history</button></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>When</th><th>Symbol</th><th>Condition</th><th class="num">Price when hit</th></tr></thead>
+            <tbody>${(state.history || []).slice(0, 12).map((h) => {
+              const q = state.quotes.get(h.symbol);
+              const currency = q?.currency || null;
+              return `<tr data-action="open" data-symbol="${esc(h.symbol)}">
+                <td class="muted">${fmtDateTime(h.triggeredAt)}</td>
+                <td><b>${esc(h.symbol)}</b></td>
+                <td><span class="alert-cond">${h.direction === 'above' ? '▲' : '▼'} ${esc(describeAlert({ direction: h.direction, price: h.price }))}${currency ? ` ${esc(currency)}` : ''}</span></td>
+                <td class="num">${h.hitPrice != null ? fmtPrice(h.hitPrice, currency) : '—'}</td>
+              </tr>`;
+            }).join('')}</tbody>
+          </table>
+        </div>
+      </section>` : ''}
 
     <p class="disclaimer">Alerts are evaluated in this browser tab only — keep it open for checks to run. This is a convenience feature, not a guaranteed notification service.</p>
   `;
