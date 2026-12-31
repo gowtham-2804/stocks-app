@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>StockPilot AI — AI stocks &amp; crypto for India, US, UK (no API keys)</title>
+  <meta name="description" content="AI stock &amp; crypto assistant covering India (NSE/BSE), US, UK (LSE) and crypto. Local technical-analysis engine, keyless market data, watchlist and portfolio tracking." />
+  <meta name="theme-color" content="#0b0f14" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f14'/%3E%3Cpath d='M12 42 L24 30 L32 36 L46 18' fill='none' stroke='%2316c784' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='46' cy='18' r='5' fill='%23f0b90b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="38" height="38"><rect width="64" height="64" rx="14" fill="#101822"/><path d="M12 42 L24 30 L32 36 L46 18" fill="none" stroke="#16c784" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="46" cy="18" r="5" fill="#f0b90b"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>StockPilot <span class="ai">AI</span></h1>
+          <p>AI stocks &amp; crypto · India · US · UK · zero API keys</p>
+        </div>
+      </div>
+
+      <div class="search" role="search">
+        <span class="search-ico" aria-hidden="true">⌕</span>
+        <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+               placeholder="Search any stock, index or coin — RELIANCE, AAPL, BP.L, BTC…" aria-label="Search tickers" />
+        <div id="search-results" class="search-results" hidden></div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="source-badge" class="badge badge-wait" title="Data source status">connecting…</span>
+        <button id="refresh-btn" class="icon-btn" title="Refresh all market data" aria-label="Refresh">⟳</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs" aria-label="Main navigation"></nav>
+
+    <main id="main" class="main" aria-live="polite"></main>
+
+    <footer class="footer">
+      <p><b>StockPilot AI</b> — educational tool, not investment advice. Market data from keyless public endpoints (Yahoo Finance, CoinGecko, Kraken) with a clearly-labelled deterministic demo fallback when offline. No API keys are required or stored.</p>
+    </footer>
+  </div>
+
+  <aside id="drawer" class="drawer" hidden aria-label="Symbol details"></aside>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

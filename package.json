@@ -1,0 +1,22 @@
+{
+  "name": "stockpilot-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AI stock & crypto assistant for India, US and UK markets - zero API keys required",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "compression": "^1.7.5",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}
