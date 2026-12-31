@@ -13,6 +13,7 @@ import {
   fmtPrice, fmtChange, fmtPct, fmtVolume, fmtDate, fmtRelative,
 } from '../../shared/format.js';
 import { esc, scoreRing, signalChip, sourceTag } from './views.js';
+import { sentimentSummary } from './sentiment.js';
 
 const RANGE_OPTIONS = [
   ['1mo', '1M'], ['3mo', '3M'], ['6mo', '6M'], ['1y', '1Y'], ['5y', '5Y'],
@@ -405,18 +406,25 @@ function safeLink(url) {
 function newsHtml() {
   const news = ds.news || { items: [], loading: true, live: false, source: '' };
   const items = news.items || [];
+  const mood = sentimentSummary(items);
   return `<section class="panel news-panel">
     <div class="panel-head">
       <h3>📰 Related news</h3>
       <span class="muted">${news.live ? `${esc(news.source || 'live')} · ${esc(fmtRelative(Date.now()))}` : 'keyless · Yahoo search'}</span>
     </div>
+    ${items.length ? `<div class="news-mood">
+        <span class="mood-dot ${mood.tone}"></span>
+        <b>News mood: ${esc(mood.label)}</b>
+        <span class="muted">· ${mood.positive} bullish · ${mood.negative} bearish · ${mood.neutral} neutral</span>
+        <span class="muted news-mood-note">(local lexicon, not AI-generated)</span>
+      </div>` : ''}
     ${items.length
       ? `<div class="news-list">
-          ${items.map((n) => {
+          ${mood.items.map((n) => {
             const link = safeLink(n.link);
             const inner = `${n.thumbnail ? `<img class="news-thumb" src="${esc(n.thumbnail)}" alt="" width="46" height="46" loading="lazy" referrerpolicy="no-referrer" />` : ''}
               <div class="news-body">
-                <div class="news-title">${esc(n.title)}</div>
+                <div class="news-title"><span class="sent-dot ${n.tone}" title="${esc(n.tone)} tone"></span>${esc(n.title)}</div>
                 <div class="news-meta">${esc(n.publisher || '')}${n.publishedAt ? ` · ${esc(fmtRelative(n.publishedAt))}` : ''}${n.relatedTickers?.length ? ` · ${esc(n.relatedTickers.slice(0, 4).join(', '))}` : ''}</div>
               </div>`;
             return link

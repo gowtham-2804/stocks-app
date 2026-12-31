@@ -37,6 +37,11 @@ Design notes:
 - If the server is offline (like the sandboxed preview), the browser retries the same URL through the allorigins proxy and labels the source `Yahoo Finance · browser proxy`; if that fails too the drawer shows a plain "news needs live data" note.
 - Links are validated client-side (`^https?://`) and opened with `target="_blank" rel="noopener noreferrer"`.
 
+### Market hours & news sentiment (round 3 — no API needed)
+
+- **Market sessions**: instead of hunting for a keyless exchange-calendar API, the app uses the host's `Intl` timezone database with fixed regular sessions — NSE/BSE 09:15–15:30 `Asia/Kolkata`, NYSE/NASDAQ 09:30–16:00 `America/New_York`, LSE 08:00–16:30 `Europe/London`, crypto 24/7. DST is handled automatically by `Intl`; exchange holidays are not modelled (weekends only) and the UI says so.
+- **News sentiment**: a local keyword lexicon (`public/js/sentiment.js`) with negation handling ("did not surge" flips the sign) and multi-word phrases ("profit warning", "record high", "beat expectations"). No model, no key, fully deterministic and unit-tested.
+
 ### Endpoints that do NOT work keyless (excluded on purpose)
 
 | Endpoint | Why it's out |

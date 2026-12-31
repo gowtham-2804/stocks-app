@@ -9,6 +9,7 @@ import { serializeBackup, parseBackup, backupFilename } from '../public/js/backu
 import { topMovers, renderAlertsView, renderMarketView, renderPortfolioView, renderDashboard, renderCryptoView } from '../public/js/views.js';
 import { demoQuote, demoCryptoMarkets } from '../lib/demo.js';
 import { analyze } from '../public/js/ai-engine.js';
+import { scoreText, sentimentLabel, sentimentSummary } from '../public/js/sentiment.js';
 
 /* ------------------------------------------------------------------ */
 /* News parsing (keyless Yahoo search news)                            */
@@ -54,6 +55,62 @@ test('buildYahooNewsUrl asks for news but no quotes', () => {
   assert.ok(url.includes('q=RELIANCE.NS'));
   assert.ok(url.includes('quotesCount=1'));
   assert.ok(url.includes('newsCount=8'));
+});
+
+/* ------------------------------------------------------------------ */
+/* News sentiment (local lexicon)                                      */
+/* ------------------------------------------------------------------ */
+
+test('scoreText: positive, negative, negated and neutral headlines', () => {
+  assert.ok(scoreText('Apple shares surge as earnings beat forecasts') > 0.5, 'positive');
+  assert.ok(scoreText('Shares plunge as regulator launches probe') < -0.5, 'negative');
+  assert.ok(scoreText('Profit warning sends stock lower') < -0.3, 'profit warning is negative');
+  assert.ok(scoreText('Analysts raise price target after record profit') > 0.5, 'raised target positive');
+  assert.ok(scoreText('Shares did not surge today') < -0.1, 'negation flips polarity');
+  assert.equal(scoreText('Mixed trading ahead of data'), 0, 'neutral');
+  assert.equal(scoreText(''), 0);
+  assert.equal(scoreText(null), 0);
+  // clamped
+  const long = scoreText('surge rally beat growth profit boom upgrade jump rise');
+  assert.ok(long <= 1 && long >= -1);
+});
+
+test('sentimentLabel thresholds', () => {
+  assert.equal(sentimentLabel(0.5), 'bullish');
+  assert.equal(sentimentLabel(0.13), 'bullish');
+  assert.equal(sentimentLabel(0.12), 'neutral');
+  assert.equal(sentimentLabel(0), 'neutral');
+  assert.equal(sentimentLabel(-0.12), 'neutral');
+  assert.equal(sentimentLabel(-0.13), 'bearish');
+});
+
+test('sentimentSummary counts bullish/bearish/neutral and picks a label', () => {
+  const items = [
+    { title: 'Shares surge on strong earnings' },
+    { title: 'Regulator probes firm over accounting' },
+    { title: 'Analysts note mixed trading' },
+    { title: 'Profit warning rattles investors' },
+    { title: 'Stock rallies to record high' },
+  ];
+  const sum = sentimentSummary(items);
+  assert.equal(sum.items.length, 5);
+  assert.equal(sum.positive, 2);
+  assert.equal(sum.negative, 2);
+  assert.equal(sum.neutral, 1);
+  assert.equal(sum.label, 'Positive');
+  assert.equal(sum.tone, 'up');
+  // every item carries a tone
+  assert.ok(sum.items.every((n) => ['bullish', 'bearish', 'neutral'].includes(n.tone)));
+  // all-negative -> Negative
+  const bad = sentimentSummary([{ title: 'Shares plunge' }, { title: 'Lawsuit filed' }]);
+  assert.equal(bad.label, 'Negative');
+  assert.equal(bad.tone, 'down');
+  // empty input is safe
+  const empty = sentimentSummary([]);
+  assert.equal(empty.label, 'Neutral');
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.avg, 0);
+  assert.deepEqual(sentimentSummary(null).items, []);
 });
 
 /* ------------------------------------------------------------------ */
@@ -268,6 +325,33 @@ test('market movers exclude index/benchmark symbols', () => {
   const chips = [...html.matchAll(/<button class="mover-chip"[^>]*data-symbol="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(chips.length > 0, 'mover chips rendered');
   assert.ok(!chips.some((sym) => sym.startsWith('^')), 'no index mover chips: ' + chips.join(','));
+});
+
+test('views show market session badges (open/closed per market)', () => {
+  const state = buildState();
+  const indiaHtml = renderMarketView(state, 'india');
+  assert.ok(indiaHtml.includes('session-badge'), 'market view has a session badge');
+  assert.ok(indiaHtml.includes('Market open') || indiaHtml.includes('Market closed'), 'open/closed label present');
+  assert.ok(!indiaHtml.includes('undefined'));
+
+  const cryptoHtml = renderCryptoView(state);
+  assert.ok(cryptoHtml.includes('Trades 24/7'));
+
+  const dash = renderDashboard(state);
+  assert.ok(dash.includes('Market sessions'));
+  assert.ok(dash.includes('session-strip'));
+  const badges = (dash.match(/class="session-badge/g) || []).length;
+  assert.equal(badges, 4, 'india, us, uk, crypto badges');
+  assert.ok(!dash.includes('undefined'));
+});
+
+test('alerts view explains browser-notification support honestly', () => {
+  const state = buildState();
+  const html = renderAlertsView(state);
+  // Node/jsdom have no Notification API -> the view must say so, not pretend
+  assert.ok(typeof Notification === 'undefined');
+  assert.ok(html.includes('Browser notifications not available here'));
+  assert.ok(!html.includes('data-action="enable-notifications"'));
 });
 
 test('alerts view renders the add form, active + triggered rows and no leaks', () => {

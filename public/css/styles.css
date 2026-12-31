@@ -854,3 +854,81 @@ a.news-item:hover { border-color: var(--blue); background: #1a2532; }
   .drawer-price { font-size: 24px; }
   .grid-cards { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 }
+/* ------------------------------------------------------------------ */
+/* Market session badges                                               */
+/* ------------------------------------------------------------------ */
+
+.session-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.session-strip-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.session-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  white-space: nowrap;
+  color: var(--text);
+}
+.session-badge.open { border-color: rgba(22, 199, 132, 0.45); color: #7ee2b8; }
+.session-badge.closed { border-color: rgba(234, 57, 67, 0.35); color: #f0a0a6; }
+
+/* ------------------------------------------------------------------ */
+/* News mood                                                           */
+/* ------------------------------------------------------------------ */
+
+.news-mood {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin: 0 0 9px;
+  padding: 7px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.news-mood b { font-size: 12.5px; }
+.news-mood-note { font-size: 10.5px; }
+.mood-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+.mood-dot.up { background: #16c784; }
+.mood-dot.down { background: #ea3943; }
+.mood-dot.flat { background: #f0b90b; }
+.sent-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: var(--muted);
+}
+.sent-dot.bullish { background: #16c784; }
+.sent-dot.bearish { background: #ea3943; }
+.sent-dot.neutral { background: var(--muted-2); }

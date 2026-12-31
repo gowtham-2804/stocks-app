@@ -123,6 +123,26 @@ test('GET /api/news/:symbol returns keyless news or an honest offline payload', 
   assert.equal(bad.status, 400);
 });
 
+test('GET /manifest.webmanifest and its icons are served', async () => {
+  const res = await fetch(`${base}/manifest.webmanifest`);
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.short_name, 'StockPilot');
+  assert.ok(json.name.includes('StockPilot'));
+  assert.equal(json.start_url, '/');
+  assert.equal(json.display, 'standalone');
+  assert.ok(Array.isArray(json.icons) && json.icons.length >= 1);
+  for (const icon of json.icons) {
+    const r = await fetch(base + icon.src);
+    assert.equal(r.status, 200, `icon ${icon.src} served`);
+    assert.ok((await r.text()).includes('<svg'), 'icon is SVG');
+  }
+  // the app shell links the manifest
+  const page = await fetch(`${base}/`);
+  const html = await page.text();
+  assert.ok(html.includes('rel="manifest"'));
+});
+
 test('GET /api/reference returns market definitions', async () => {
   const { status, body } = await get('/api/reference');
   assert.equal(status, 200);

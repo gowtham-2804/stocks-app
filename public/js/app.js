@@ -410,14 +410,52 @@ function checkAlerts(quote) {
   state.alerts = updated;
   saveJson(LS_KEYS.alerts, state.alerts);
   for (const a of triggered) {
-    showToast({
-      title: `🔔 Alert triggered · ${a.symbol}`,
-      body: `${a.direction === 'above' ? 'Rose above' : 'Fell below'} ${a.price} · now ${quote.price}`,
-      tone: 'alert',
-      timeout: 9000,
-    });
+    const title = `🔔 Alert triggered · ${a.symbol}`;
+    const body = `${a.direction === 'above' ? 'Rose above' : 'Fell below'} ${a.price} · now ${quote.price}`;
+    showToast({ title, body, tone: 'alert', timeout: 9000 });
+    notifyAlert(a, quote, { title, body });
   }
   scheduleRender();
+}
+
+/** Optional system notification for a triggered alert (only if the user opted in). */
+function notifyAlert(alert, quote, { title, body } = {}) {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    new Notification(title || `Alert · ${alert.symbol}`, {
+      body: body || `Now ${quote?.price ?? ''}`,
+      tag: `sp-alert-${alert.id}`,
+    });
+  } catch {
+    /* notifications are a nice-to-have; never let them break alert handling */
+  }
+}
+
+/** Ask for notification permission from the Alerts tab button. */
+function enableNotifications() {
+  try {
+    if (typeof Notification === 'undefined') {
+      showToast({ title: 'Notifications unavailable', body: 'This browser does not support the Notifications API.', tone: 'error' });
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      showToast({ title: 'Notifications already on', tone: 'info' });
+      return;
+    }
+    const result = Notification.requestPermission();
+    const done = (permission) => {
+      showToast({
+        title: permission === 'granted' ? 'Notifications enabled' : 'Notifications not enabled',
+        body: permission === 'granted' ? 'StockPilot can now alert you even when the tab is in the background.' : 'You can still rely on in-app toasts.',
+        tone: permission === 'granted' ? 'success' : 'info',
+      });
+      scheduleRender();
+    };
+    if (result && typeof result.then === 'function') result.then(done).catch(() => {});
+    else done(Notification.permission);
+  } catch (err) {
+    showToast({ title: 'Could not enable notifications', body: err?.message || 'request failed', tone: 'error' });
+  }
 }
 
 function addAlert({ symbol, direction, price, note }) {
@@ -666,6 +704,7 @@ function onGlobalClick(e) {
   if (action === 'remove-holding') return removeHolding(el.dataset.id);
   if (action === 'remove-alert') return removeAlert(el.dataset.id);
   if (action === 'backup-export') return exportBackup();
+  if (action === 'enable-notifications') return enableNotifications();
 
   if (action === 'sort') {
     const market = el.dataset.market;
@@ -854,6 +893,7 @@ window.StockPilot = {
   exportBackup,
   importBackupFile,
   showToast,
+  enableNotifications,
   destroy() {
     timers.forEach((t) => clearInterval(t));
     if (renderTimer) clearTimeout(renderTimer);
