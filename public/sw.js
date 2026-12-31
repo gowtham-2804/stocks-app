@@ -10,7 +10,7 @@
  * Bump VERSION whenever the shell changes to invalidate old caches.
  */
 
-const VERSION = 'sp-shell-v3';
+const VERSION = 'sp-shell-v4';
 const SHELL_CACHE = `sp-${VERSION}`;
 const SHELL = [
   '/',

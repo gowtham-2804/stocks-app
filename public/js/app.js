@@ -10,9 +10,12 @@ import {
 } from './api.js';
 import {
   renderDashboard, renderMarketView, renderCryptoView, renderPicksView, renderWatchlistView, renderPortfolioView,
-  renderAlertsView, esc, marketOfSymbol,
+  renderAlertsView, esc, fmtPrice, marketOfSymbol,
 } from './views.js';
-import { createAlert, evaluateAlerts, activeCount, ALERT_LS_KEY } from './alerts.js';
+import {
+  createAlert, evaluateAlerts, activeCount, ALERT_LS_KEY,
+  ALERT_HISTORY_LS_KEY, suggestLevels, recordTriggers, sanitizeHistory,
+} from './alerts.js';
 import { serializeBackup, parseBackup, backupFilename } from './backup.js';
 import { portfolioCsv, watchlistCsv, csvFilename } from './csv.js';
 import { playChime, ALERT_SOUND_LS_KEY } from './chime.js';
@@ -23,6 +26,7 @@ const LS_KEYS = {
   portfolio: 'sp_ai_portfolio_v1',
   cash: 'sp_ai_cash_v1',
   alerts: ALERT_LS_KEY,
+  history: ALERT_HISTORY_LS_KEY,
   sound: ALERT_SOUND_LS_KEY,
 };
 
@@ -70,6 +74,7 @@ const state = {
   portfolio: loadJson(LS_KEYS.portfolio, []),
   cash: Number(loadJson(LS_KEYS.cash, 0)) || 0,
   alerts: loadJson(LS_KEYS.alerts, []),
+  history: sanitizeHistory(loadJson(LS_KEYS.history, [])),
   sound: loadJson(LS_KEYS.sound, false) === true,
   fx: { rates: {}, live: false, source: 'static' },
   regime: null,
@@ -438,6 +443,19 @@ function checkAlerts(quote) {
   if (!triggered.length) return;
   state.alerts = updated;
   saveJson(LS_KEYS.alerts, state.alerts);
+  // remember what fired and at what price — the history panel is local-only
+  state.history = recordTriggers(
+    state.history,
+    triggered.map((a) => ({
+      id: a.id,
+      symbol: a.symbol,
+      direction: a.direction,
+      price: a.price,
+      hitPrice: quote.price,
+      triggeredAt: a.triggeredAt || Date.now(),
+    }))
+  );
+  saveJson(LS_KEYS.history, state.history);
   if (state.sound) playChime();
   for (const a of triggered) {
     const title = `🔔 Alert triggered · ${a.symbol}`;
@@ -507,6 +525,65 @@ function addAlert({ symbol, direction, price, note }) {
   return true;
 }
 
+/** Wipe the triggered-alert history (local only). */
+function clearAlertHistory() {
+  state.history = [];
+  saveJson(LS_KEYS.history, state.history);
+  showToast({ title: 'Alert history cleared', tone: 'info' });
+  scheduleRender();
+}
+
+/** Remove every alert that has already fired, keeping the armed ones. */
+function clearTriggeredAlerts() {
+  const before = (state.alerts || []).length;
+  state.alerts = (state.alerts || []).filter((a) => !a.triggeredAt);
+  saveJson(LS_KEYS.alerts, state.alerts);
+  showToast({
+    title: 'Triggered alerts cleared',
+    body: `${before - state.alerts.length} removed`,
+    tone: 'info',
+  });
+  scheduleRender();
+}
+
+/** Fill the alert form from a suggested level chip. */
+function applySuggestedLevel({ direction, price }) {
+  const form = document.querySelector('form[data-form="add-alert"]');
+  if (!form) return;
+  const dir = form.querySelector('[name="direction"]');
+  const priceInput = form.querySelector('[name="price"]');
+  if (dir) dir.value = direction === 'below' ? 'below' : 'above';
+  if (priceInput) {
+    priceInput.value = String(price);
+    priceInput.focus();
+  }
+}
+
+/**
+ * Suggested levels for whatever symbol is typed in the alert form. Updates the
+ * `#alert-suggestions` strip in place — no full re-render while typing.
+ */
+function updateAlertSuggestions(symbolRaw) {
+  const box = document.getElementById('alert-suggestions');
+  if (!box) return;
+  const symbol = String(symbolRaw || '').trim().toUpperCase();
+  if (!symbol) {
+    box.innerHTML = '<span class="muted small">Type a symbol to see suggested levels (52-week range, pivots, support/resistance, ±5%).</span>';
+    return;
+  }
+  const quote = state.quotes.get(symbol);
+  const levels = quote ? suggestLevels(quote, state.analyses.get(symbol)) : [];
+  if (!levels.length) {
+    box.innerHTML = `<span class="muted small">No suggested levels for ${esc(symbol)} yet — the quote has to load first (try the watchlist or a market tab).</span>`;
+    return;
+  }
+  box.innerHTML = levels
+    .map(
+      (l) => `<button type="button" class="suggest-chip" data-action="suggest-alert" data-direction="${l.direction}" data-price="${l.price}" title="Use this level">${l.direction === 'above' ? '▲' : '▼'} ${fmtPrice(l.price, quote.currency)} <small>${esc(l.reason)}</small></button>`
+    )
+    .join('');
+}
+
 function removeAlert(id) {
   state.alerts = (state.alerts || []).filter((a) => a.id !== id);
   saveJson(LS_KEYS.alerts, state.alerts);
@@ -551,7 +628,7 @@ function downloadText(filename, text, mime = 'text/plain;charset=utf-8') {
 }
 
 function exportBackup() {
-  const json = serializeBackup({ watchlist: state.watchlist, portfolio: state.portfolio, cash: state.cash, alerts: state.alerts });
+  const json = serializeBackup({ watchlist: state.watchlist, portfolio: state.portfolio, cash: state.cash, alerts: state.alerts, history: state.history });
   if (downloadText(backupFilename(), json, 'application/json')) {
     showToast({ title: 'Backup exported', body: backupFilename(), tone: 'success' });
   }
@@ -609,6 +686,10 @@ async function importBackupFile(file) {
     state.portfolio = data.portfolio;
     state.cash = data.cash;
     state.alerts = data.alerts;
+    if (Array.isArray(data.history)) {
+      state.history = sanitizeHistory(data.history);
+      saveJson(LS_KEYS.history, state.history);
+    }
     saveJson(LS_KEYS.watchlist, state.watchlist);
     saveJson(LS_KEYS.portfolio, state.portfolio);
     saveJson(LS_KEYS.cash, state.cash);
@@ -771,6 +852,9 @@ function onGlobalClick(e) {
   if (action === 'drawer-close') return closeDrawer();
   if (action === 'remove-holding') return removeHolding(el.dataset.id);
   if (action === 'remove-alert') return removeAlert(el.dataset.id);
+  if (action === 'clear-triggered-alerts') return clearTriggeredAlerts();
+  if (action === 'clear-alert-history') return clearAlertHistory();
+  if (action === 'suggest-alert') return applySuggestedLevel({ direction: el.dataset.direction, price: Number(el.dataset.price) });
   if (action === 'backup-export') return exportBackup();
   if (action === 'enable-notifications') return enableNotifications();
   if (action === 'export-portfolio-csv') return exportPortfolioCsv();
@@ -905,6 +989,12 @@ async function bootInner() {
     onFilePicked(e);
   });
   document.addEventListener('submit', onGlobalSubmit);
+  // suggested alert levels follow whatever symbol is typed in the alert form
+  document.addEventListener('input', (e) => {
+    const form = e.target.closest?.('form[data-form="add-alert"]');
+    if (!form || e.target.name !== 'symbol') return;
+    updateAlertSuggestions(e.target.value);
+  });
   // keyboard accessibility for card-like elements (role="button" + tabindex)
   registerServiceWorker();
   document.addEventListener('keydown', (e) => {

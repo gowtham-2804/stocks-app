@@ -5,6 +5,42 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.8.0] — 2026-12-31
+
+### Added — suggested alert levels + trigger history
+
+The Alerts tab was a bare "type a price" form. It now suggests sensible levels
+from the symbol's own data and remembers what fired.
+
+- **`suggestLevels(quote, analysis, { pct = 5, max = 4 })`** (`public/js/alerts.js`)
+  — candidate alerts from the **52-week high/low**, **pivot R1/S1**, the nearest
+  **support/resistance** and **±5%** from the current price. Only levels on the
+  correct side of the price are offered (an "above" alert must be above the
+  price), near-duplicates on the same side are dropped, named levels outrank the
+  generic ±pct ones at equal distance, and the result is capped at 4.
+- **Suggestion chips** in the alert form: typing a symbol fills a strip of
+  `▲/▼ price · reason` chips; clicking one fills the form's direction + price.
+  Updates in place (no re-render while typing).
+- **Trigger history**: every fired alert is appended (newest first, deduped by
+  alert id, capped at 60) with the **price when it hit**; the Alerts tab shows
+  the last 12 in a *Trigger history* table with a **Clear history** button, and
+  *Your alerts* gained a **Clear triggered** button.
+- **Backup** now includes alert history (optional field, old backups still
+  import cleanly).
+- **Tests** (`test/features.test.js`, 24 → 32): suggestion sides/dedupe/cap,
+  52-week levels, `max` + missing-quote handling, history dedupe/cap/junk,
+  `sanitizeHistory`, backup round-trip with history, and the alerts view
+  (suggestion strip, history table capped at 12 rows, clear buttons absent when
+  there is nothing to clear).
+- **UI audit** now types a symbol, clicks a suggested chip, checks the form was
+  filled, finds the trigger in the history panel, clears the history and checks
+  the clear persisted — verified it fails (22/23) when the suggestion strip is
+  disabled.
+
+Total: **162 tests**, 23 audit steps, service worker cache `sp-shell-v3` → `sp-shell-v4`.
+
+---
+
 ## [1.7.0] — 2026-12-31
 
 ### Added — covariance-based portfolio risk (removes the "correlation not modelled" caveat)
@@ -294,6 +330,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.8.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.8.0
 [1.7.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.7.0
 [1.6.1]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.1
 [1.6.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.6.0
