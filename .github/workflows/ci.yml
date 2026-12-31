@@ -29,7 +29,19 @@ jobs:
           done
 
       - name: Run tests
-        run: node --test --test-force-exit test/*.test.js
+        run: |
+          set +e
+          node --test --test-force-exit test/*.test.js > /tmp/test-output.txt 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            {
+              echo "### Test failure diagnostics"
+              echo '```'
+              grep -E "^not ok|# (tests|pass|fail)|error:|AssertionError|Error:" /tmp/test-output.txt | head -60
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $code
 
       - name: UI audit (jsdom walk of every tab + interaction)
         run: node scripts/audit.js
