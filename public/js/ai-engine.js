@@ -18,6 +18,11 @@
 const last = (arr) => (arr && arr.length ? arr[arr.length - 1] : null);
 
 export function clamp(v, lo, hi) {
+  // A NaN/Infinity input must never poison a downstream score — clamp to the
+  // nearest bound (or the midpoint when the value is not a number at all).
+  if (Number.isNaN(v)) return (lo + hi) / 2;
+  if (v === Infinity) return hi;
+  if (v === -Infinity) return lo;
   return Math.min(hi, Math.max(lo, v));
 }
 
@@ -183,10 +188,14 @@ export function annualizedVolatility(closes, bars = 120) {
   if (tail.length < 3) return null;
   const rets = [];
   for (let i = 1; i < tail.length; i += 1) {
-    if (tail[i - 1]) rets.push(tail[i] / tail[i - 1] - 1);
+    if (tail[i - 1]) {
+      const r = tail[i] / tail[i - 1] - 1;
+      if (Number.isFinite(r)) rets.push(r);
+    }
   }
   const sd = stdev(rets, 0, rets.length);
-  return sd == null ? null : sd * Math.sqrt(252) * 100;
+  if (sd == null || !Number.isFinite(sd)) return null;
+  return sd * Math.sqrt(252) * 100;
 }
 
 /** Largest peak-to-trough decline (%). */
@@ -365,7 +374,7 @@ export function analyze(quote, options = {}) {
   /* ---------- factors (weighted, each -1..+1) ---------- */
   const factors = [];
   const add = (key, label, weight, score, reading) =>
-    factors.push({ key, label, weight, score: clamp(score, -1, 1), reading });
+    factors.push({ key, label, weight, score: clamp(Number.isFinite(score) ? score : 0, -1, 1), reading });
 
   // 1. Short-term trend: price vs SMA20 + EMA12/EMA26 cross
   if (sma20 != null && ema12 != null && ema26 != null) {
@@ -453,7 +462,9 @@ export function analyze(quote, options = {}) {
   if (avgVol5 != null && avgVol20 != null && avgVol50 != null) {
     const dir = ret1w != null ? Math.sign(ret1w) : 0;
     const spike = clamp((volRatio - 1) / 0.8, -1, 1);
-    const s = dir * spike * 0.7 + clamp((avgVol20 / avgVol50 - 1) / 0.4, -1, 1) * 0.3;
+    // avgVol50 can be 0 (data source without volume) — 0/0 would poison the score
+    const volRatio50 = avgVol50 ? avgVol20 / avgVol50 : 1;
+    const s = dir * spike * 0.7 + clamp((volRatio50 - 1) / 0.4, -1, 1) * 0.3;
     add(
       'volumeTrend',
       'Volume trend',
@@ -505,7 +516,8 @@ export function analyze(quote, options = {}) {
 
   /* ---------- composite score ---------- */
   const totalWeight = factors.reduce((a, f) => a + f.weight, 0) || 1;
-  const weighted = factors.reduce((a, f) => a + f.weight * f.score, 0) / totalWeight; // -1..+1
+  const rawWeighted = factors.reduce((a, f) => a + f.weight * f.score, 0) / totalWeight; // -1..+1
+  const weighted = Number.isFinite(rawWeighted) ? rawWeighted : 0;
   const score = Math.round(clamp(50 + weighted * 50, 0, 100));
   const signal = signalForScore(score);
   const tone = signalTone(signal);

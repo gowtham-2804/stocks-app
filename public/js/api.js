@@ -29,14 +29,33 @@ export function isDemoPayload(payload) {
   return payload && (payload.live === false || payload.source === 'demo');
 }
 
+/** In-flight request controllers — aborted when the app is destroyed. */
+const pending = new Set();
+
 async function fetchWithTimeout(url, ms = 9000, opts = {}) {
   const controller = new AbortController();
+  pending.add(controller);
   const timer = setTimeout(() => controller.abort(), ms);
+  // Node: a pending timeout must not keep the event loop (and test runs) alive.
+  if (typeof timer === 'object' && typeof timer.unref === 'function') timer.unref();
   try {
     return await fetch(url, { ...opts, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    pending.delete(controller);
   }
+}
+
+/** Abort every in-flight client request (used by the app teardown hook). */
+export function abortPendingRequests() {
+  for (const controller of pending) {
+    try {
+      controller.abort();
+    } catch {
+      /* already aborted */
+    }
+  }
+  pending.clear();
 }
 
 async function getJson(url, ms = 9000) {

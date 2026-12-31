@@ -140,9 +140,10 @@ export function toPounds(price, currency) {
  * Round a traded price without collapsing sub-cent coins to zero.
  *
  * Values >= $1 round to 4 decimals (same as before); smaller values keep
- * 4 significant digits, so PEPE at $0.00001234 stays $0.00001234 instead of
- * rounding to 0. This must be used everywhere a price/OHLC value is rounded:
- * a zero price breaks `price > 0` checks, the AI engine and the UI.
+ * 4-5 significant digits (enough to render PEPE at $0.00001234 as
+ * $0.00001234 instead of rounding it to 0). This must be used everywhere a
+ * price/OHLC value is rounded: a zero price breaks `price > 0` checks, the
+ * AI engine and the UI.
  */
 export function roundPrice(v) {
   if (v == null) return null;
@@ -155,6 +156,10 @@ export function roundPrice(v) {
 }
 
 export function clamp(v, lo, hi) {
+  // NaN must never leak into the UI: fall back to the midpoint of the range.
+  if (Number.isNaN(v)) return (lo + hi) / 2;
+  if (v === Infinity) return hi;
+  if (v === -Infinity) return lo;
   return Math.min(hi, Math.max(lo, v));
 }
 

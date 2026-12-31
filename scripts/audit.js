@@ -184,6 +184,20 @@ await step('search: local results, Enter opens a drawer', async () => {
   win.StockPilot.closeDrawer();
 });
 
+await step('"/" focuses the search box from anywhere (ignored while typing)', async () => {
+  const input = win.document.getElementById('search-input');
+  input.blur();
+  if (win.document.activeElement === input) throw new Error('search was still focused before the shortcut');
+  win.document.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+  await sleep(60);
+  if (win.document.activeElement !== input) throw new Error('"/" did not focus the search box');
+  // pressing "/" while already typing in the field must not steal focus or swallow the character
+  const before = input.value;
+  input.dispatchEvent(new win.KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+  if (win.document.activeElement !== input) throw new Error('search lost focus while typing');
+  if (input.value !== before) throw new Error('"/" modified the input value while typing');
+});
+
 await step('empty search + Enter does not open an error drawer', async () => {
   const input = win.document.getElementById('search-input');
   input.value = '';

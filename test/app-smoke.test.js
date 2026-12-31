@@ -87,8 +87,12 @@ after(async () => {
   try {
     win.StockPilot?.destroy();
   } catch { /* app may not have booted */ }
-  await new Promise((resolve) => server.close(resolve));
-  server.closeAllConnections?.();
+  // Close keep-alive sockets immediately — otherwise `server.close()` waits
+  // for them and the test process lingers ~12s before exiting.
+  await new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections?.();
+  });
   dom?.window?.close();
 });
 
