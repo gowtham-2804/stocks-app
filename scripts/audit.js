@@ -235,10 +235,34 @@ await step('drawer: SEC EDGAR fundamentals load on demand', async () => {
     25000,
   );
   const d = drawer();
-  if (/NaN|undefined/.test(d.slice(d.indexOf('Fundamentals') - 40, d.indexOf('Fundamentals') + 900))) {
-    throw new Error('fundamentals panel leaked NaN/undefined');
-  }
+  const panel = d.slice(Math.max(0, d.indexOf('Fundamentals') - 40), d.indexOf('Fundamentals') + 2500);
+  if (/NaN|undefined/.test(panel)) throw new Error('fundamentals panel leaked NaN/undefined');
   if (!d.includes('SEC EDGAR')) throw new Error('fundamentals panel does not name its source');
+  if (d.includes('fundamentals-table')) {
+    // CI has internet, so the live SEC path really runs there: the table must
+    // look like a table (a header plus a handful of rows, revenue included).
+    const rows = (panel.match(/<tr>/g) || []).length;
+    if (rows < 4) throw new Error(`fundamentals table is suspiciously thin (${rows} rows)`);
+    if (!/Revenue/i.test(panel)) throw new Error('fundamentals table has no revenue row');
+  }
+  win.StockPilot.closeDrawer();
+  await sleep(80);
+});
+
+await step('drawer: non-US symbols explain why there are no SEC fundamentals', async () => {
+  tab('india');
+  await waitFor(() => win.document.querySelector('#main [data-action="open"][data-symbol]'), 'india cards');
+  const sym = win.document.querySelector('#main [data-action="open"][data-symbol]').dataset.symbol;
+  win.document.querySelector('#main [data-action="open"][data-symbol]').click();
+  await waitFor(() => drawer().includes('AI Verdict'), 'india drawer');
+  const d = drawer();
+  if (!/not a US-listed company/.test(d)) throw new Error('non-US drawer does not explain the SEC limitation');
+  if (win.document.querySelector('#drawer [data-action="drawer-fundamentals"]')) {
+    throw new Error(`fundamentals button still offered for ${sym}`);
+  }
+  if (/NaN|undefined/.test(d.slice(Math.max(0, d.indexOf('Fundamentals') - 40), d.indexOf('Fundamentals') + 900))) {
+    throw new Error('fundamentals note leaked NaN/undefined');
+  }
   win.StockPilot.closeDrawer();
   await sleep(80);
 });

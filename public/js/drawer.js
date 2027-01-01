@@ -12,7 +12,7 @@ import { UNIVERSE } from '../../shared/universe.js';
 import {
   fmtPrice, fmtChange, fmtPct, fmtVolume, fmtDate, fmtRelative,
 } from '../../shared/format.js';
-import { esc, scoreRing, signalChip, sourceTag } from './views.js';
+import { esc, scoreRing, signalChip, sourceTag, marketOfSymbol } from './views.js';
 import { sentimentSummary } from './sentiment.js';
 
 const RANGE_OPTIONS = [
@@ -468,9 +468,17 @@ function fundamentalsHtml() {
   const head = (note) => `<div class="panel-head"><h3>📊 Fundamentals</h3><span class="muted">${note}</span></div>`;
 
   if (f.state === 'idle') {
+    const note = `<p class="muted small">Latest annual (10-K) figures straight from the SEC's public XBRL company facts — no API key. Only US-listed companies file with the SEC, so this is available for US tickers.</p>`;
+    if (marketOfSymbol(ds.symbol) !== 'us') {
+      // no pointless request for NSE/BSE/LSE/crypto/commodity symbols
+      return `<section class="panel fundamentals-panel">
+        ${head('SEC EDGAR · US filers only · keyless')}
+        <p class="muted small">${esc(ds.symbol)} is not a US-listed company, and only US filers report to the SEC — so there are no SEC fundamentals for it here. Prices, news, the AI verdict and the trade plan are unaffected.</p>
+      </section>`;
+    }
     return `<section class="panel fundamentals-panel">
       ${head('SEC EDGAR · US filers only · keyless')}
-      <p class="muted small">Latest annual (10-K) figures straight from the SEC's public XBRL company facts — no API key. Only US-listed companies file with the SEC, so this is available for US tickers.</p>
+      ${note}
       <button class="btn" data-action="drawer-fundamentals">Load fundamentals</button>
     </section>`;
   }

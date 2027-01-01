@@ -28,7 +28,7 @@ Every release is documented in [`CHANGELOG.md`](CHANGELOG.md) (semantic versioni
 
 ## Manager review brief
 
-A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (178 tests · 24-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (178 tests · 25-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
 
 ---
 
@@ -45,7 +45,7 @@ That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (
 ```bash
 npm test        # 178 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run soak    # 30x soak: full tests + UI audit each run, 340-request API burst, static assets, memory
-npm run audit   # 24-step UI audit: boots the real app in jsdom and walks every tab + interaction
+npm run audit   # 25-step UI audit: boots the real app in jsdom and walks every tab + interaction
 npm run lint    # syntax-check every JS file
 npm run dev     # auto-restart on file changes
 ```
@@ -177,7 +177,7 @@ stocks-app/
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
 ├── test/                     178 node:test suites (engine, data, API, live-path, SEC, session, holidays, csv, risk, compare, jsdom UI smoke, features)
-├── scripts/audit.js          24-step end-to-end UI audit (jsdom walk of every tab + interaction)
+├── scripts/audit.js          25-step end-to-end UI audit (jsdom walk of every tab + interaction)
 ├── scripts/soak.js           soak runner: N× tests + audit, API concurrency burst, static assets, memory
 ├── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
 └── docs/REVIEW.md            manager review brief: features, architecture, quality evidence, limits

@@ -34,12 +34,19 @@ account — so that gap is now filled.
   SEC payloads): 10-K vs 10-Q selection, FCF arithmetic, `dei` shares, missing
   concepts, CIK resolution + caching, unknown ticker / network failure, and the
   route's live / not-us-listed / SEC-down / invalid-symbol behaviour.
-- **UI audit** — new step: opens a US drawer, clicks *Load fundamentals*, and
-  accepts either the live table or the honest unavailable note (no `NaN`),
-  asserting the source is named — verified it fails (23/24) when the button is
-  disabled.
+- **UI audit** — two new steps: opens a US drawer, clicks *Load fundamentals*,
+  and accepts either the live table (with ≥4 rows and a revenue row when the SEC
+  answers) or the honest unavailable note, asserting the source is named and
+  nothing leaks `NaN` — verified it fails (23/24) when the button is disabled;
+  plus a non-US drawer check that explains the SEC limitation and offers no
+  button. A cold SEC round-trip is covered by the audit's 25 s wait (SEC calls
+  time out after 6 s for the ticker map and 9 s for company facts, client 10 s),
+  and every failed audit step / captured soak failure now emits a `::error::`
+  workflow command so CI failures stay readable through the API.
+- **UX** — non-US symbols (NSE/BSE/LSE/crypto/commodities) show the "not a
+  US-listed company" note directly instead of a button that could only fail.
 
-Total: **178 tests**, 24 audit steps, service worker cache `sp-shell-v5` → `sp-shell-v6`.
+Total: **178 tests**, 25 audit steps, service worker cache `sp-shell-v5` → `sp-shell-v6`.
 
 ---
 

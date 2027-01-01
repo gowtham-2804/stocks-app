@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **178 automated tests** plus a **24-step end-to-end UI audit** and a **100× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **178 automated tests** plus a **25-step end-to-end UI audit** and a **100× soak run**.
 
 ---
 
@@ -78,7 +78,7 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
 npm test             # 178 tests
-npm run audit        # 24-step UI audit (jsdom walk)
+npm run audit        # 25-step UI audit (jsdom walk)
 npm run soak         # 30× soak: tests + audit, API burst, static assets, memory (CI runs 3×)
 npm run lint         # syntax check
 docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
