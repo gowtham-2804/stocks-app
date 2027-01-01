@@ -5,6 +5,44 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.10.0] — 2026-12-31
+
+### Added — SEC EDGAR fundamentals (keyless, US filers)
+
+The app had **no fundamentals at all**. The SEC publishes XBRL company facts
+for every US filer and asks only for a declared `User-Agent` — no key, no
+account — so that gap is now filled.
+
+- **`lib/sec.js`** — `secTickerMap()` (ticker → CIK from
+  `sec.gov/files/company_tickers.json`, cached 12 h), `secCompanyFacts` fetch +
+  `parseCompanyFacts()` and `secFundamentals(symbol)`. Picks the **latest annual
+  10-K** figures for revenue, gross profit, operating income, net income, EPS
+  (diluted/basic), operating cash flow, capex, total assets, cash, equity,
+  long-term debt and shares outstanding (`dei` namespace), plus **free cash
+  flow = operating cash flow − capex** when both cover the same period.
+  Quarterly 10-Q periods never win over the annual 10-K; missing concepts stay
+  `null` (never `NaN`).
+- **`GET /api/fundamentals/:symbol`** — always answers 200: live data when the
+  SEC is reachable, otherwise `{ live: false, reason: 'not-us-listed' | 'unavailable', error }`
+  so the UI can be honest instead of inventing numbers. `POST /api/refresh`
+  clears the cache.
+- **Detail drawer** — a *Fundamentals* panel with a **Load fundamentals** button
+  (fetched on demand, so nothing heavy runs unless asked), showing the latest
+  annual figures with form/fiscal-year/filed date, and an honest note for non-US
+  tickers or SEC outages.
+- **Tests** — new `test/sec.test.js` (6 tests, stubbed `fetch` with realistic
+  SEC payloads): 10-K vs 10-Q selection, FCF arithmetic, `dei` shares, missing
+  concepts, CIK resolution + caching, unknown ticker / network failure, and the
+  route's live / not-us-listed / SEC-down / invalid-symbol behaviour.
+- **UI audit** — new step: opens a US drawer, clicks *Load fundamentals*, and
+  accepts either the live table or the honest unavailable note (no `NaN`),
+  asserting the source is named — verified it fails (23/24) when the button is
+  disabled.
+
+Total: **178 tests**, 24 audit steps, service worker cache `sp-shell-v5` → `sp-shell-v6`.
+
+---
+
 ## [1.9.0] — 2026-12-31
 
 ### Added — exchange holiday calendar (removes the "holidays not modelled" caveat)
@@ -383,6 +421,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.10.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.10.0
 [1.9.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.9.0
 [1.8.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.8.0
 [1.7.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.7.0

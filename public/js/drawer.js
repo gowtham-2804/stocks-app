@@ -4,7 +4,7 @@
  * re-renders when the demo quote gets upgraded to live data.
  */
 import {
-  loadQuote, loadCryptoHistory, loadNews,
+  loadQuote, loadCryptoHistory, loadNews, loadFundamentals,
 } from './api.js';
 import { analyze, smaSeries, bollingerSeries } from './ai-engine.js';
 import { mountChart } from './chart.js';
@@ -33,6 +33,7 @@ const ds = {
   loading: true,
   error: null,
   news: { items: [], loading: true, live: false, source: '', error: null },
+  fundamentals: { state: 'idle', data: null, error: null }, // SEC EDGAR, loaded on demand
   chart: null,
   onToggleWatchlist: null,
   isStarred: () => false,
@@ -72,6 +73,7 @@ export function openDrawer(symbol) {
   ds.loading = true;
   ds.error = null;
   ds.news = { items: [], loading: true, live: false, source: '', error: null };
+  ds.fundamentals = { state: 'idle', data: null, error: null };
   ds.baseQuote = null;
   ds.chartQuote = null;
   ds.analysis = null;
@@ -86,6 +88,7 @@ export function closeDrawer() {
   ds.chartQuote = null;
   ds.analysis = null;
   ds.news = { items: [], loading: true, live: false, source: '', error: null };
+  ds.fundamentals = { state: 'idle', data: null, error: null };
   const el = document.getElementById('drawer');
   if (el) {
     el.classList.remove('open');
@@ -147,6 +150,22 @@ async function loadBase(symbol) {
 }
 
 /** Keyless related-news headlines (Yahoo search); upgrades to live in the browser. */
+/** SEC EDGAR fundamentals, fetched only when the user asks for them. */
+async function loadFundamentalsPanel(symbol) {
+  ds.fundamentals = { state: 'loading', data: null, error: null };
+  renderDrawer();
+  try {
+    const data = await loadFundamentals(symbol);
+    if (!ds.open || ds.symbol !== symbol) return; // drawer moved on
+    if (data?.live) ds.fundamentals = { state: 'ready', data, error: null };
+    else ds.fundamentals = { state: 'error', data: null, error: data?.error || data?.reason || 'unavailable' };
+  } catch (err) {
+    if (!ds.open || ds.symbol !== symbol) return;
+    ds.fundamentals = { state: 'error', data: null, error: err?.message || 'fundamentals unavailable' };
+  }
+  renderDrawer();
+}
+
 async function loadNewsPanel(symbol) {
   try {
     const data = await loadNews(symbol, {
@@ -389,6 +408,8 @@ function contentHtml() {
 
       ${newsHtml()}
 
+      ${fundamentalsHtml()}
+
       <div class="drawer-foot">
         <button class="btn primary" data-action="drawer-add-portfolio" data-symbol="${esc(q.symbol)}" data-price="${q.price}">＋ Add to portfolio</button>
         <button class="btn" data-action="drawer-star">${ds.isStarred(q.symbol) ? '★ In watchlist' : '☆ Add to watchlist'}</button>
@@ -438,6 +459,76 @@ function newsHtml() {
         ? `<div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div>`
         : `<p class="muted news-empty">News is only available with live data — this environment is offline. Run the app locally (<code>npm start</code>) to see headlines.</p>`}
     <p class="disclaimer small">Headlines come from Yahoo Finance's keyless search endpoint and open in a new tab. StockPilot does not endorse third-party content.</p>
+  </section>`;
+}
+
+/** Latest annual fundamentals from SEC EDGAR (US filers, keyless). */
+function fundamentalsHtml() {
+  const f = ds.fundamentals || { state: 'idle', data: null, error: null };
+  const head = (note) => `<div class="panel-head"><h3>📊 Fundamentals</h3><span class="muted">${note}</span></div>`;
+
+  if (f.state === 'idle') {
+    return `<section class="panel fundamentals-panel">
+      ${head('SEC EDGAR · US filers only · keyless')}
+      <p class="muted small">Latest annual (10-K) figures straight from the SEC's public XBRL company facts — no API key. Only US-listed companies file with the SEC, so this is available for US tickers.</p>
+      <button class="btn" data-action="drawer-fundamentals">Load fundamentals</button>
+    </section>`;
+  }
+  if (f.state === 'loading') {
+    return `<section class="panel fundamentals-panel">
+      ${head('loading…')}
+      <div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div>
+    </section>`;
+  }
+  if (f.state === 'error' || !f.data) {
+    const reason = f.error === 'not-us-listed'
+      ? 'Not a US-listed company — SEC EDGAR only covers US filers.'
+      : 'SEC EDGAR could not be reached from this environment.';
+    return `<section class="panel fundamentals-panel">
+      ${head('unavailable')}
+      <p class="muted small">${esc(reason)}${f.error && f.error !== 'not-us-listed' ? ` <span class="muted">(${esc(String(f.error).slice(0, 120))})</span>` : ''}</p>
+      <button class="btn" data-action="drawer-fundamentals">Try again</button>
+    </section>`;
+  }
+
+  const d = f.data;
+  const rows = [
+    ['Revenue', d.facts?.revenue],
+    ['Gross profit', d.facts?.grossProfit],
+    ['Operating income', d.facts?.operatingIncome],
+    ['Net income', d.facts?.netIncome],
+    ['EPS (diluted)', d.facts?.epsDiluted],
+    ['Free cash flow', d.facts?.freeCashFlow],
+    ['Total assets', d.facts?.totalAssets],
+    ['Cash', d.facts?.cash],
+    ['Equity', d.facts?.equity],
+    ['Long-term debt', d.facts?.debt],
+    ['Shares out', d.facts?.shares],
+  ].filter(([, v]) => v && Number.isFinite(v.value));
+
+  const fmtMoney = (v) => {
+    const abs = Math.abs(v);
+    const sign = v < 0 ? '−' : '';
+    if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}$${abs.toFixed(2)}`;
+  };
+
+  return `<section class="panel fundamentals-panel">
+    ${head(`${esc(d.source || 'SEC EDGAR')}${d.fiscalYear ? ` · FY${d.fiscalYear}` : ''}${d.periodEnd ? ` · to ${esc(d.periodEnd)}` : ''}`)}
+    ${rows.length
+      ? `<div class="table-wrap"><table class="data-table fundamentals-table">
+          <thead><tr><th>Metric</th><th class="num">Latest annual</th><th>Period</th></tr></thead>
+          <tbody>${rows.map(([label, v]) => `<tr>
+            <td>${esc(label)}</td>
+            <td class="num">${label.startsWith('EPS') ? `$${Number(v.value).toFixed(2)}` : fmtMoney(v.value)}</td>
+            <td class="muted">${esc(v.form || '')}${v.fy ? ` · FY${v.fy}` : ''}${v.filed ? ` · filed ${esc(String(v.filed))}` : ''}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>`
+      : '<p class="muted small">No annual facts were found for this filer.</p>'}
+    <p class="disclaimer small">Figures are as reported by the company to the SEC (XBRL company facts) for the latest 10-K; StockPilot does not adjust or restate them. Not investment advice.</p>
   </section>`;
 }
 
@@ -516,6 +607,7 @@ function handleClick(e) {
     return;
   }
   if (action === 'drawer-refresh') return refreshQuote();
+  if (action === 'drawer-fundamentals') return loadFundamentalsPanel(ds.symbol);
   if (action === 'drawer-star') {
     if (ds.symbol && ds.onToggleWatchlist) ds.onToggleWatchlist(ds.symbol);
     renderDrawer();

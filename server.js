@@ -20,6 +20,7 @@ import { yahooChart, yahooSearch, yahooNews, yahooChartBreaker, yahooSearchBreak
 import { coinGeckoMarkets, krakenMarkets, cryptoHistory, coinGeckoBreaker, krakenBreaker } from './lib/crypto.js';
 import { demoQuote, demoCryptoMarkets } from './lib/demo.js';
 import { isSafeSymbol, RANGES } from './shared/yahoo.js';
+import { secFundamentals, clearSecCache } from './lib/sec.js';
 import { localSearch, UNIVERSE, MARKETS, BENCHMARKS, COMMODITIES } from './shared/universe.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -289,6 +290,30 @@ api.get('/crypto/history/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * Latest annual fundamentals from SEC EDGAR (keyless, US filers only).
+ * Always answers 200 with `live: false` + a reason when the data is not
+ * available, so the UI can say so instead of guessing.
+ */
+api.get('/fundamentals/:symbol', async (req, res) => {
+  const symbol = String(req.params.symbol || '').trim().toUpperCase();
+  if (!isSafeSymbol(symbol)) return res.status(400).json({ error: 'Invalid symbol' });
+  try {
+    const data = await secFundamentals(symbol);
+    res.json({ ...data, time: Date.now() });
+  } catch (err) {
+    const status = err?.status === 404 ? 404 : 0;
+    res.json({
+      symbol,
+      live: false,
+      source: 'SEC EDGAR (keyless)',
+      reason: status === 404 ? 'not-us-listed' : 'unavailable',
+      error: err?.message || 'SEC EDGAR unavailable',
+      time: Date.now(),
+    });
+  }
+});
+
 /** Reference data used by the AI engine / regime meter. */
 api.get('/reference', (req, res) => {
   res.json({ markets: MARKETS, benchmarks: BENCHMARKS, commodities: COMMODITIES });
@@ -301,6 +326,7 @@ api.post('/refresh', (req, res) => {
   newsCache.clear();
   cryptoMarketsCache.clear();
   cryptoHistoryCache.clear();
+  clearSecCache();
   res.json({ ok: true, time: Date.now() });
 });
 
