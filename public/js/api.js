@@ -339,6 +339,19 @@ export async function loadNews(symbol, { force = false, onUpgrade } = {}) {
   return data;
 }
 
+/**
+ * Latest annual fundamentals from SEC EDGAR (US filers only, keyless).
+ * Returns the server payload as-is, including `live: false` + `reason` when
+ * the data is unavailable — the caller decides what to show.
+ */
+export async function loadFundamentals(symbol, { force = false } = {}) {
+  const sym = String(symbol || '').trim().toUpperCase();
+  if (!sym) return { symbol: '', live: false, reason: 'invalid', error: 'No symbol' };
+  const data = await getJson(`/api/fundamentals/${encodeURIComponent(sym)}${force ? '?force=1' : ''}`, 10000);
+  if (!data || typeof data !== 'object') return { symbol: sym, live: false, reason: 'unavailable', error: 'Empty response' };
+  return data;
+}
+
 /* ------------------------------------------------------------------ */
 /* High-level quote loaders with background live upgrades              */
 /* ------------------------------------------------------------------ */

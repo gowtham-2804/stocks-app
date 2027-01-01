@@ -200,6 +200,11 @@ lines.push(`server memory       : RSS delta over burst ${summary.burst.rssDeltaM
 if (firstFailures.length) {
   lines.push('', 'Failures captured:');
   for (const f of firstFailures) lines.push(`---\n${f}`);
+  // `::error::` workflow commands become check-run annotations, the one CI log
+  // channel that stays readable through the API when a job fails.
+  for (const f of firstFailures) {
+    lines.push(`::error::soak failure — ${String(f).replace(/\s+/g, ' ').slice(0, 400)}`);
+  }
 }
 if (summary.burst.expectedFailures.length) lines.push('\nUnexpected statuses:\n  ' + summary.burst.expectedFailures.join('\n  '));
 if (summary.burst.serverErrors.length) lines.push('\n5xx responses:\n  ' + summary.burst.serverErrors.join('\n  '));
