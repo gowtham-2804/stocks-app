@@ -41,6 +41,9 @@ function step(label, fn) {
       last.ok = false;
       last.error = err?.message || String(err);
       errors.push(`${label}: ${err?.message || err}`);
+      // `::error::` becomes a check-run annotation, readable through the API
+      // even when the CI raw log is not reachable.
+      console.log(`::error::audit step failed — ${label}: ${String(err?.message || err).replace(/\s+/g, ' ').slice(0, 400)}`);
     });
 }
 
@@ -229,7 +232,7 @@ await step('drawer: SEC EDGAR fundamentals load on demand', async () => {
   await waitFor(
     () => drawer().includes('fundamentals-table') || drawer().includes('SEC EDGAR could not be reached') || drawer().includes('Not a US-listed company'),
     'fundamentals panel',
-    15000,
+    25000,
   );
   const d = drawer();
   if (/NaN|undefined/.test(d.slice(d.indexOf('Fundamentals') - 40, d.indexOf('Fundamentals') + 900))) {
