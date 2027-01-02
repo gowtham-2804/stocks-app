@@ -42,6 +42,28 @@ function run(cmd, args, cwd = root) {
 const summary = { runs: RUNS, testFails: 0, auditFails: 0, testTimes: [], auditTimes: [], burst: null };
 let firstFailures = [];
 
+/**
+ * Pull the failing TAP blocks (`not ok` + the lines under them) out of a test
+ * run, falling back to the tail. This is what ends up in the `::error::`
+ * annotation, and annotations are the only CI output readable through the API.
+ */
+function failureDetail(output) {
+  const lines = String(output || '').split('\n');
+  const blocks = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/^\s*not ok /.test(lines[i])) continue;
+    const block = [lines[i].trim()];
+    for (let j = i + 1; j < lines.length && j < i + 16; j += 1) {
+      const l = lines[j];
+      if (/^\s*(not ok|ok|# Subtest|# tests|# pass|# fail)/.test(l)) break;
+      if (l.trim()) block.push(l.trim());
+    }
+    blocks.push(block.join(' | '));
+  }
+  if (blocks.length) return blocks.join('\n').slice(0, 4000);
+  return lines.slice(-25).join('\n');
+}
+
 for (let i = 1; i <= RUNS; i += 1) {
   // Force the TAP reporter: Node 22 defaults to TAP but Node 24 defaults to
   // the spec reporter ("ℹ tests 134"), which the parsing below would miss.
@@ -61,7 +83,7 @@ for (let i = 1; i <= RUNS; i += 1) {
   }
   if (!testsOk) {
     summary.testFails += 1;
-    if (firstFailures.length < 2) firstFailures.push(`tests run ${i}: exit ${tests.code}\n${(tests.out + tests.err).split('\n').slice(-25).join('\n')}`);
+    if (firstFailures.length < 2) firstFailures.push(`tests run ${i}: exit ${tests.code}\n${failureDetail(tests.out + tests.err)}`);
   }
 
   const audit = await run(process.execPath, ['scripts/audit.js']);
@@ -69,7 +91,7 @@ for (let i = 1; i <= RUNS; i += 1) {
   const auditOk = audit.code === 0 && /\d+\/\d+ steps passed · 0 error/.test(audit.out);
   if (!auditOk) {
     summary.auditFails += 1;
-    if (firstFailures.length < 4) firstFailures.push(`audit run ${i}: exit ${audit.code}\n${(audit.out + audit.err).split('\n').slice(-25).join('\n')}`);
+    if (firstFailures.length < 4) firstFailures.push(`audit run ${i}: exit ${audit.code}\n${failureDetail(audit.out + audit.err)}`);
   }
 
   if (i % 5 === 0 || i === 1) {
@@ -203,7 +225,7 @@ if (firstFailures.length) {
   // `::error::` workflow commands become check-run annotations, the one CI log
   // channel that stays readable through the API when a job fails.
   for (const f of firstFailures) {
-    lines.push(`::error::soak failure — ${String(f).replace(/\s+/g, ' ').slice(0, 400)}`);
+    lines.push(`::error::soak failure — ${String(f).replace(/\s+/g, ' ').slice(0, 1500)}`);
   }
 }
 if (summary.burst.expectedFailures.length) lines.push('\nUnexpected statuses:\n  ' + summary.burst.expectedFailures.join('\n  '));
