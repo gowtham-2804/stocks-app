@@ -1,9 +1,9 @@
 {
   "name": "stockpilot-ai",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "type": "module",
-  "description": "AI stock & crypto assistant for India, US, UK and crypto — zero API keys",
+  "description": "AI stock & crypto assistant for India, US, UK and crypto \u2014 zero API keys",
   "engines": {
     "node": ">=18.17"
   },
@@ -14,7 +14,8 @@
     "docker": "docker build -t stockpilot-ai .",
     "lint": "node --check server.js && for f in lib/*.js shared/*.js public/js/*.js test/*.js; do node --check \"$f\" || exit 1; done",
     "audit": "node scripts/audit.js",
-    "soak": "node scripts/soak.js"
+    "soak": "node scripts/soak.js",
+    "live-smoke": "node scripts/live-smoke.js"
   },
   "dependencies": {
     "compression": "^1.7.5",

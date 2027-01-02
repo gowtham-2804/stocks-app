@@ -515,6 +515,7 @@ function fundamentalsHtml() {
   ].filter(([, v]) => v && Number.isFinite(v.value));
 
   const fmtMoney = (v) => {
+    if (!Number.isFinite(v)) return '—';
     const abs = Math.abs(v);
     const sign = v < 0 ? '−' : '';
     if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
@@ -523,6 +524,67 @@ function fundamentalsHtml() {
     if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
     return `${sign}$${abs.toFixed(2)}`;
   };
+
+  const fmtRatio = (v, digits = 2) => (Number.isFinite(v) ? `${v.toFixed(digits)}×` : '—');
+  const fmtPct = (v, digits = 1) => (Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(digits)}%` : '—');
+  const m = d.metrics || {};
+
+  const pct = (v) => fmtPct(v);
+  const multiple = (v) => fmtRatio(v);
+  const money = (v) => `$${Number(v).toFixed(2)}`;
+  // [label, value, formatter, toneUp, toneDown]
+  const metricTiles = [
+    ['Revenue growth', m.revenueGrowth, pct, 'up', 'down'],
+    ['Net income growth', m.netIncomeGrowth, pct, 'up', 'down'],
+    ['EPS growth', m.epsGrowth, pct, 'up', 'down'],
+    ['FCF growth', m.freeCashFlowGrowth, pct, 'up', 'down'],
+    ['Gross margin', m.grossMargin, pct, null, null],
+    ['Operating margin', m.operatingMargin, pct, null, null],
+    ['Net margin', m.netMargin, pct, null, null],
+    ['FCF margin', m.fcfMargin, pct, null, null],
+    ['ROE', m.roe, pct, null, null],
+    ['Debt / equity', m.debtToEquity, multiple, null, null],
+    ['Book value / share', m.bookValuePerShare, money, null, null],
+  ];
+  const metricsHtml = metricTiles.some(([, v]) => Number.isFinite(v))
+    ? `<h4 class="subhead">Key ratios <small>${m.priorPeriodEnd ? `vs FY ending ${esc(m.priorPeriodEnd)}` : 'from the SEC figures'}</small></h4>
+      <div class="ind-grid">${metricTiles
+        .filter(([, v]) => Number.isFinite(v))
+        .map(([label, v, fmt, upTone, downTone]) => {
+          const tone = upTone && downTone ? (v > 0 ? upTone : v < 0 ? downTone : '') : '';
+          return indTile(label, fmt(v), upTone ? 'year on year' : '', tone);
+        }).join('')}</div>`
+    : '';
+
+  const val = d.valuation;
+  const valuationHtml = (() => {
+    if (!val) {
+      return `<h4 class="subhead">Valuation <small>needs a live price</small></h4>
+        <p class="muted small">Market cap, P/E, P/B, P/S and FCF yield need a live price. This session has no live quote for ${esc(d.symbol)}, so no valuation ratios are shown — they are never computed from the offline demo price.</p>`;
+    }
+    const tiles = [
+      ['Market cap', fmtMoney(val.marketCap)],
+      ['P/E', fmtRatio(val.pe)],
+      ['Price / book', fmtRatio(val.priceToBook)],
+      ['Price / sales', fmtRatio(val.priceToSales)],
+      ['FCF yield', Number.isFinite(val.fcfYield) ? `${val.fcfYield.toFixed(2)}%` : '—'],
+      ['Dividend yield', Number.isFinite(val.dividendYield) ? `${val.dividendYield.toFixed(2)}%` : '—'],
+    ];
+    return `<h4 class="subhead">Valuation <small>live price $${Number(val.price).toFixed(2)} · SEC shares / EPS / equity</small></h4>
+      <div class="ind-grid">${tiles.map(([label, text]) => indTile(label, text, '', '')).join('')}</div>`;
+  })();
+
+  const filings = d.filings?.filings || [];
+  const filingsHtml = filings.length
+    ? `<h4 class="subhead">Recent SEC filings <small>${esc(d.filings?.sicDescription || '')}</small></h4>
+      <ul class="filing-list">${filings.map((f) => `<li>
+        <span class="filing-form">${esc(f.form)}</span>
+        <a class="filing-link" href="${esc(safeLink(f.url) || '#')}" target="_blank" rel="noopener noreferrer">${esc(f.primaryDocument || 'filing')}</a>
+        <span class="filing-date">${esc(f.filingDate)}${f.reportDate ? ` · period ${esc(f.reportDate)}` : ''}</span>
+        ${f.description ? `<span class="filing-desc">${esc(f.description)}</span>` : ''}
+      </li>`).join('')}</ul>`
+    : `<h4 class="subhead">Recent SEC filings</h4>
+      <p class="muted small">The filing list could not be loaded${d.filingsError ? ` (${esc(String(d.filingsError).slice(0, 100))})` : ''}.</p>`;
 
   return `<section class="panel fundamentals-panel">
     ${head(`${esc(d.source || 'SEC EDGAR')}${d.fiscalYear ? ` · FY${d.fiscalYear}` : ''}${d.periodEnd ? ` · to ${esc(d.periodEnd)}` : ''}`)}
@@ -536,7 +598,10 @@ function fundamentalsHtml() {
           </tr>`).join('')}</tbody>
         </table></div>`
       : '<p class="muted small">No annual facts were found for this filer.</p>'}
-    <p class="disclaimer small">Figures are as reported by the company to the SEC (XBRL company facts) for the latest 10-K; StockPilot does not adjust or restate them. Not investment advice.</p>
+    ${metricsHtml}
+    ${valuationHtml}
+    ${filingsHtml}
+    <p class="disclaimer small">Figures are as reported by the company to the SEC (XBRL company facts) for the latest 10-K; StockPilot does not adjust or restate them, and the ratios are simple arithmetic on those figures. Not investment advice.</p>
   </section>`;
 }
 

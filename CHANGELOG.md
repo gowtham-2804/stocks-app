@@ -5,6 +5,74 @@ All notable changes to **StockPilot AI** are recorded here. The project follows
 
 ---
 
+## [1.11.0] — 2026-12-31
+
+### Added — derived ratios, valuation and recent SEC filings
+
+Search result: the SEC's `submissions` endpoint
+(`data.sec.gov/submissions/CIK##########.json`) is the same keyless, public
+contract as companyfacts, and every free "fundamentals API" that publishes
+valuation ratios says the same thing — **the SEC has no prices, so market cap
+and P/E are missing**. Both gaps are now closed, still with zero API keys.
+
+- **Year-on-year growth** — `parseCompanyFacts` now also picks the *previous*
+  annual period (same 10-K preference and 300–400 day window, deduplicated by
+  period end, rejected if it is not 200–500 days earlier), so
+  `revenueGrowth`, `netIncomeGrowth`, `epsGrowth` and `freeCashFlowGrowth` are
+  real YoY numbers. Growth off a negative or zero base is `null`, not a
+  nonsense percentage.
+- **`deriveMetrics(facts, previous)`** — gross / operating / net / FCF margins,
+  ROE, debt-to-equity and book value per share. Missing inputs are `null`.
+- **`deriveValuation(facts, price)`** — market cap (shares × price), P/E
+  (price / diluted EPS), price-to-book, price-to-sales, FCF yield and dividend
+  yield (from `CommonStockDividendsPerShareDeclared`). The route only calls it
+  when the quote is **live**; with a demo price it returns `valuation: null`
+  and `valuationNote: 'needs-live-price'`, so a P/E is never faked.
+- **`secFilings(cik)` + `parseSubmissions()`** — the columnar
+  `filings.recent` block (parallel arrays) is zipped into rows, the newest
+  10-K and 10-Q are always kept, the rest is filled with the most recent other
+  filings, and each row links to `sec.gov/Archives/edgar/data/<cik>/<accession>/<document>`.
+  Cached 30 min; if that endpoint hiccups the fundamentals still load and the
+  panel says the filing list could not be loaded.
+- **Drawer** — the Fundamentals panel now shows the annual table, a *Key
+  ratios* tile grid (vs the prior fiscal year), a *Valuation* tile grid (with
+  the live price and the SEC inputs it used), and a *Recent SEC filings* list.
+- **Drawer UX** — non-US symbols show the "not a US-listed company" note
+  directly, with no button that could only fail.
+
+### Fixed
+
+- **Flaky test found by running** — `suggestLevels` asserted "at least one ±pct
+  anchor", but the demo quote is seeded by the day, so on 2026-12-31 the named
+  levels (52-week low 0.6% below the price, pivot S1, R1, resistance) filled
+  all four slots and the anchors never survived the cap. The app behaviour is
+  correct (named levels beat generic ones), so the test now checks the anchors
+  on a bare quote (`{ price: 100 }` → exactly `95` and `105`) and only requires
+  the capped list to be drawn from the generated set.
+
+### Added — live provider smoke
+
+- **`scripts/live-smoke.js`** (`npm run live-smoke`) — the one place that makes
+  real requests: SEC ticker map, companyfacts + filings for AAPL, the
+  non-US 404 path, a live Yahoo chart, CoinGecko markets, and the
+  `/api/fundamentals/AAPL` route with its valuation cross-checked against
+  `deriveValuation`. Offline it prints `LIVE SMOKE SKIPPED` and exits 0;
+  CI runs it with `LIVE_SMOKE_REQUIRED=1` in a new `live-smoke` job, so a
+  broken upstream is caught there rather than in a stub.
+- **Tests** — `test/sec.test.js` grew from 6 to **11** tests (previous-year
+  growth, metrics maths, valuation maths, submissions parsing, route with and
+  without a live price) and new **`test/sec-ui.test.js`** (3 jsdom tests) drives
+  the real drawer with a full SEC payload: ratios, valuation tiles, filing
+  links, no-valuation note and the unreachable-SEC note, asserting no
+  `NaN`/`undefined` leaks.
+
+### Verified
+
+- **186 tests** (Node 22 and Node 24), UI audit **25/25**, lint clean,
+  service worker cache `sp-shell-v6 → sp-shell-v7`.
+
+---
+
 ## [1.10.0] — 2026-12-31
 
 ### Added — SEC EDGAR fundamentals (keyless, US filers)
@@ -428,6 +496,7 @@ poison the UI with `NaN`:
 
 ---
 
+[1.11.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.11.0
 [1.10.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.10.0
 [1.9.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.9.0
 [1.8.0]: https://github.com/gowtham-2804/stocks-app/releases/tag/v1.8.0

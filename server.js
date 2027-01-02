@@ -20,7 +20,7 @@ import { yahooChart, yahooSearch, yahooNews, yahooChartBreaker, yahooSearchBreak
 import { coinGeckoMarkets, krakenMarkets, cryptoHistory, coinGeckoBreaker, krakenBreaker } from './lib/crypto.js';
 import { demoQuote, demoCryptoMarkets } from './lib/demo.js';
 import { isSafeSymbol, RANGES } from './shared/yahoo.js';
-import { secFundamentals, clearSecCache } from './lib/sec.js';
+import { secFundamentals, deriveValuation, clearSecCache } from './lib/sec.js';
 import { localSearch, UNIVERSE, MARKETS, BENCHMARKS, COMMODITIES } from './shared/universe.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -300,7 +300,31 @@ api.get('/fundamentals/:symbol', async (req, res) => {
   if (!isSafeSymbol(symbol)) return res.status(400).json({ error: 'Invalid symbol' });
   try {
     const data = await secFundamentals(symbol);
-    res.json({ ...data, time: Date.now() });
+
+    // Valuation needs a price, and only a *live* one is trustworthy — the
+    // offline demo quote is never used to fake a P/E or a market cap.
+    let price = null;
+    let priceLive = false;
+    try {
+      const quote = await quoteFor(symbol, { range: '1y' });
+      const p = Number(quote?.price);
+      if (quote?.live && Number.isFinite(p) && p > 0) {
+        price = p;
+        priceLive = true;
+      }
+    } catch {
+      /* price unavailable — valuation stays null */
+    }
+    const valuation = priceLive ? deriveValuation(data.facts, price) : null;
+
+    res.json({
+      ...data,
+      price,
+      priceLive,
+      valuation,
+      valuationNote: priceLive ? null : 'needs-live-price',
+      time: Date.now(),
+    });
   } catch (err) {
     const status = err?.status === 404 ? 404 : 0;
     res.json({

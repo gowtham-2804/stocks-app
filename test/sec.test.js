@@ -130,14 +130,20 @@ test('secFundamentals: resolves the CIK, normalises the payload and caches', asy
   assert.equal(data.source, 'SEC EDGAR (keyless)');
   assert.equal(data.name, 'Apple Inc.');
   assert.equal(data.facts.revenue.value, 416161000000);
-  assert.equal(calls.length, 2, 'ticker map + companyfacts');
+  assert.equal(calls.length, 3, 'ticker map + companyfacts + submissions');
   assert.ok(calls[0].includes('company_tickers.json'));
   assert.ok(calls[1].includes('CIK0000320193'));
+  assert.ok(calls[2].includes('/submissions/CIK0000320193'));
+  // the stub has no submissions fixture, so the filings list degrades politely
+  assert.equal(data.filings, null);
+  assert.ok(data.filingsError, 'filings error reported, fundamentals still live');
+  assert.ok(data.metrics && Number.isFinite(data.metrics.netMargin), 'metrics always present');
 
-  // second call is served from the in-memory cache
+  // second call is served from the in-memory cache for tickers + facts; the
+  // failed filings fetch is not cached, so it is retried (and fails again)
   const again = await secFundamentals('AAPL');
   assert.equal(again.facts.revenue.value, 416161000000);
-  assert.equal(calls.length, 2, 'no refetch inside the cache window');
+  assert.ok(calls.length === 4, `facts/tickers cached, filings retried (${calls.length} calls)`);
 });
 
 test('secFundamentals: unknown ticker and network failure throw honestly', async () => {
@@ -215,3 +221,322 @@ after(() => {
 
 // keep `before` imported for symmetry with the other integration suites
 void before;
+/* ------------------------------------------------------------------ */
+/* Derived metrics, valuation and filings                              */
+/* ------------------------------------------------------------------ */
+
+const { deriveMetrics, deriveValuation, parseSubmissions } = await import('../lib/sec.js');
+
+function twoYearFacts() {
+  return {
+    cik: 320193,
+    entityName: 'Apple Inc.',
+    facts: {
+      'us-gaap': {
+        RevenueFromContractWithCustomerExcludingAssessedTax: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 391035000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 416161000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+              { start: '2025-06-29', end: '2025-09-27', val: 102466000000, fy: 2025, fp: 'Q4', form: '10-Q', filed: '2025-10-31' },
+            ],
+          },
+        },
+        NetIncomeLoss: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 93736000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 112010000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        GrossProfit: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 180683000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 187000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        OperatingIncomeLoss: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 123216000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 133000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        EarningsPerShareDiluted: {
+          units: {
+            'USD/shares': [
+              { start: '2023-09-25', end: '2024-09-28', val: 6.08, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 7.46, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        NetCashProvidedByUsedInOperatingActivities: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 118254000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 111000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        PaymentsToAcquirePropertyPlantAndEquipment: {
+          units: {
+            USD: [
+              { start: '2023-09-25', end: '2024-09-28', val: 9447000000, fy: 2024, fp: 'FY', form: '10-K', filed: '2024-11-01' },
+              { start: '2024-09-29', end: '2025-09-27', val: 11000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' },
+            ],
+          },
+        },
+        Assets: { units: { USD: [{ end: '2025-09-27', val: 359000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' }] } },
+        StockholdersEquity: { units: { USD: [{ end: '2025-09-27', val: 73000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' }] } },
+        LongTermDebtNoncurrent: { units: { USD: [{ end: '2025-09-27', val: 85000000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' }] } },
+      },
+      dei: {
+        EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2025-10-17', val: 14800000000, fy: 2025, fp: 'FY', form: '10-K', filed: '2025-10-31' }] } },
+      },
+    },
+  };
+}
+
+test('parseCompanyFacts: previous annual period drives year-on-year growth', () => {
+  const parsed = parseCompanyFacts(twoYearFacts(), { symbol: 'AAPL', cik: 320193 });
+  assert.equal(parsed.facts.revenue.value, 416161000000);
+  assert.equal(parsed.previous.revenue.value, 391035000000, 'prior 10-K year, not the Q4 quarter');
+  assert.equal(parsed.previous.revenue.end, '2024-09-28');
+  assert.equal(parsed.previous.netIncome.value, 93736000000);
+  assert.equal(parsed.previous.epsDiluted.value, 6.08);
+  assert.equal(parsed.previous.freeCashFlow.value, 108807000000, 'prior FCF = 118,254 − 9,447 million');
+  assert.equal(parsed.previous.totalAssets, undefined, 'balance-sheet items are latest-period only');
+});
+
+test('deriveMetrics: margins, growth, ROE, debt/equity, book value per share', () => {
+  const facts = {
+    revenue: { value: 416161000000, end: '2025-09-27' },
+    grossProfit: { value: 187000000000, end: '2025-09-27' },
+    operatingIncome: { value: 133000000000, end: '2025-09-27' },
+    netIncome: { value: 112010000000, end: '2025-09-27' },
+    epsDiluted: { value: 7.46, end: '2025-09-27' },
+    freeCashFlow: { value: 100000000000, end: '2025-09-27' },
+    equity: { value: 73000000000 },
+    debt: { value: 85000000000 },
+    shares: { value: 14800000000 },
+  };
+  const prev = {
+    revenue: { value: 391035000000, end: '2024-09-28' },
+    netIncome: { value: 93736000000, end: '2024-09-28' },
+    epsDiluted: { value: 6.08, end: '2024-09-28' },
+    freeCashFlow: { value: 108807000000, end: '2024-09-28' },
+  };
+  const m = deriveMetrics(facts, prev);
+  assert.equal(m.grossMargin, 44.9);
+  assert.equal(m.operatingMargin, 32);
+  assert.equal(m.netMargin, 26.9);
+  assert.equal(m.fcfMargin, 24);
+  assert.equal(m.revenueGrowth, 6.4);
+  assert.equal(m.netIncomeGrowth, 19.5);
+  assert.equal(m.epsGrowth, 22.7);
+  assert.equal(m.freeCashFlowGrowth, -8.1);
+  assert.equal(m.roe, 153.4);
+  assert.equal(m.debtToEquity, 1.16);
+  assert.equal(m.bookValuePerShare, 4.93);
+  assert.equal(m.priorPeriodEnd, '2024-09-28');
+
+  // missing inputs become null, never NaN or 0
+  const empty = deriveMetrics({}, {});
+  for (const [k, v] of Object.entries(empty)) {
+    assert.equal(v, k === 'priorPeriodEnd' ? null : null, `${k} should be null when the inputs are missing`);
+  }
+  assert.ok(!JSON.stringify(empty).includes('NaN'));
+
+  // a negative or zero prior base makes growth meaningless, not infinite
+  const loss = deriveMetrics(
+    { netIncome: { value: 5 } },
+    { netIncome: { value: -10 } },
+  );
+  assert.equal(loss.netIncomeGrowth, null, 'growth off a negative base is null');
+  const flat = deriveMetrics({ revenue: { value: 100 } }, { revenue: { value: 100 } });
+  assert.equal(flat.revenueGrowth, 0, 'flat revenue is 0%, not null');
+});
+
+test('deriveValuation: market cap, P/E, P/B, P/S, FCF and dividend yield from a live price', () => {
+  const facts = {
+    shares: { value: 14800000000 },
+    revenue: { value: 416161000000 },
+    epsDiluted: { value: 7.46 },
+    equity: { value: 73000000000 },
+    freeCashFlow: { value: 100000000000 },
+    dividendsPerShare: { value: 1.04 },
+  };
+  const v = deriveValuation(facts, 230);
+  assert.equal(v.price, 230);
+  assert.equal(v.marketCap, 3404000000000, 'shares × live price');
+  assert.equal(v.pe, 30.83, 'price / diluted EPS');
+  assert.equal(v.priceToBook, 46.63);
+  assert.equal(v.priceToSales, 8.18);
+  assert.equal(v.fcfYield, 2.94);
+  assert.equal(v.dividendYield, 0.45);
+  assert.ok(!JSON.stringify(v).includes('NaN'));
+
+  // no price -> nothing is invented
+  assert.equal(deriveValuation(facts, null), null);
+  assert.equal(deriveValuation(facts, 0), null);
+  assert.equal(deriveValuation(facts, 'NaN'), null);
+
+  // a loss-making company has no meaningful P/E, but keeps the rest
+  const loss = deriveValuation({ ...facts, epsDiluted: { value: -1.2 } }, 230);
+  assert.equal(loss.pe, null, 'negative EPS has no P/E');
+  assert.ok(Number.isFinite(loss.marketCap));
+  // missing shares -> no market cap, no P/B, no P/S
+  const noShares = deriveValuation({ ...facts, shares: null }, 230);
+  assert.equal(noShares.marketCap, null);
+  assert.equal(noShares.priceToBook, null);
+  assert.equal(noShares.priceToSales, null);
+});
+
+test('parseSubmissions: columnar filings.recent becomes rows, 10-K/10-Q kept, sec.gov links', () => {
+  const json = {
+    cik: '0000320193',
+    name: 'Apple Inc.',
+    tickers: ['AAPL'],
+    exchanges: ['Nasdaq'],
+    sic: '3571',
+    sicDescription: 'Electronic Computers',
+    fiscalYearEnd: '0926',
+    filings: {
+      recent: {
+        accessionNumber: ['0000320193-25-000099', '0000320193-25-000098', '0000320193-25-000090', '0000320193-24-000010'],
+        filingDate: ['2025-11-05', '2025-11-03', '2025-10-31', '2024-11-01'],
+        reportDate: ['2025-11-01', '2025-11-01', '2025-09-27', '2024-09-28'],
+        form: ['8-K', '8-K', '10-K', '10-K'],
+        primaryDocument: ['a.htm', 'b.htm', 'aapl-20250927.htm', 'aapl-20240928.htm'],
+        primaryDocDescription: ['Current report', 'Current report', 'Annual report', 'Annual report'],
+        isXBRL: [false, false, true, true],
+      },
+    },
+  };
+  const parsed = parseSubmissions(json, { limit: 3 });
+  assert.equal(parsed.name, 'Apple Inc.');
+  assert.deepEqual(parsed.tickers, ['AAPL']);
+  assert.equal(parsed.sicDescription, 'Electronic Computers');
+  assert.equal(parsed.filings.length, 3);
+  // newest first, and the newest 10-K is always present
+  assert.deepEqual(parsed.filings.map((f) => f.filingDate), ['2025-11-05', '2025-11-03', '2025-10-31']);
+  assert.equal(parsed.filings[2].form, '10-K');
+  assert.equal(parsed.filings[0].xbrl, false);
+  assert.equal(
+    parsed.filings[2].url,
+    'https://www.sec.gov/Archives/edgar/data/320193/000032019325000090/aapl-20250927.htm',
+  );
+  // garbage in, null out (no throw, no NaN)
+  assert.equal(parseSubmissions({}), null);
+  assert.equal(parseSubmissions({ filings: { recent: { form: [] } } }), null);
+  assert.equal(parseSubmissions(null), null);
+});
+
+test('GET /api/fundamentals/:symbol: metrics + filings always, valuation only with a live price', async () => {
+  clearSecCache();
+  const app = (await import('../server.js')).default;
+  const calls = [];
+  const yahooFixture = {
+    chart: {
+      result: [
+        {
+          meta: {
+            symbol: 'MSFT',
+            currency: 'USD',
+            longName: 'Microsoft Corporation',
+            regularMarketPrice: 430,
+            chartPreviousClose: 428,
+            regularMarketTime: Math.floor(Date.now() / 1000),
+            exchangeName: 'NMS',
+            instrumentType: 'EQUITY',
+          },
+          timestamp: [Math.floor(Date.now() / 1000) - 86400, Math.floor(Date.now() / 1000)],
+          indicators: { quote: [{ close: [428, 430], open: [427, 429], high: [429, 431], low: [427, 429], volume: [1000, 1200] }] },
+        },
+      ],
+      error: null,
+    },
+  };
+
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith('http://127.0.0.1') || u.startsWith('http://localhost')) return realFetch(url, init);
+    calls.push(u);
+    if (u.includes('company_tickers.json')) {
+      return new Response(JSON.stringify(TICKERS_FIXTURE), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.includes('companyfacts')) {
+      return new Response(JSON.stringify(twoYearFacts()), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.includes('/submissions/')) {
+      return new Response(
+        JSON.stringify({
+          cik: '0000789019',
+          name: 'MICROSOFT CORP',
+          tickers: ['MSFT'],
+          exchanges: ['Nasdaq'],
+          sicDescription: 'Services-Prepackaged Software',
+          filings: {
+            recent: {
+              accessionNumber: ['0000789019-25-000001'],
+              filingDate: ['2025-10-29'],
+              reportDate: ['2025-09-30'],
+              form: ['10-K'],
+              primaryDocument: ['msft-20250930.htm'],
+              primaryDocDescription: ['Annual report'],
+              isXBRL: [true],
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.includes('finance.yahoo.com')) {
+      // only MSFT gets a live price here; TSLA simulates "no live quote"
+      if (u.includes('MSFT')) return new Response(JSON.stringify(yahooFixture), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response('nope', { status: 404 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // live price -> valuation is computed
+    const live = await fetch(`${base}/api/fundamentals/MSFT`);
+    assert.equal(live.status, 200);
+    const body = await live.json();
+    assert.equal(body.live, true);
+    assert.equal(body.priceLive, true);
+    assert.equal(body.valuationNote, null);
+    assert.equal(body.metrics.revenueGrowth, 6.4);
+    assert.equal(body.metrics.operatingMargin, 32);
+    assert.equal(body.valuation.price, 430);
+    assert.equal(body.valuation.pe, 57.64, '430 / 7.46');
+    assert.equal(body.valuation.marketCap, 430 * 14800000000);
+    assert.ok(Array.isArray(body.filings?.filings) && body.filings.filings.length === 1);
+    assert.equal(body.filings.filings[0].form, '10-K');
+    assert.ok(body.filings.filings[0].url.startsWith('https://www.sec.gov/Archives/edgar/data/789019/'));
+    assert.ok(calls.some((c) => c.includes('/submissions/')), 'submissions endpoint used');
+    assert.ok(!JSON.stringify(body).includes('NaN'), 'no NaN in the payload');
+
+    // no live price -> no valuation, but the SEC-only ratios and filings still arrive
+    const noPrice = await fetch(`${base}/api/fundamentals/TSLA`);
+    assert.equal(noPrice.status, 200);
+    const b2 = await noPrice.json();
+    assert.equal(b2.live, true);
+    assert.equal(b2.priceLive, false);
+    assert.equal(b2.valuation, null);
+    assert.equal(b2.valuationNote, 'needs-live-price');
+    assert.equal(b2.metrics.revenueGrowth, 6.4, 'SEC-only ratios do not need a price');
+    assert.ok(b2.filings?.filings?.length >= 1, 'filings still listed');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
