@@ -108,6 +108,25 @@ await record('route /api/fundamentals/AAPL: valuation from a live price', async 
 const failed = checks.filter((c) => !c.ok);
 console.log(`\n${checks.length - failed.length}/${checks.length} live checks passed`);
 
+// Surface the numbers where CI keeps them readable: workflow commands become
+// check-run annotations, and the step summary survives even when raw logs do
+// not.
+const skipped = failed.length > 0 && networkDown && !REQUIRED;
+console.log(
+  skipped
+    ? '::notice::live-smoke — skipped (no outbound network in this environment)'
+    : `::notice::live-smoke — ${checks.length - failed.length}/${checks.length} checks passed`,
+);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const lines = ['## Live provider smoke', '', '| Check | Result | Detail |', '| --- | --- | --- |'];
+  for (const c of checks) {
+    lines.push(`| ${c.name} | ${c.ok ? 'pass' : '**FAIL**'} | ${String(c.detail).replace(/\|/g, '\\|')} |`);
+  }
+  try {
+    (await import('node:fs')).appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+  } catch { /* summary is best-effort */ }
+}
+
 if (failed.length) {
   if (networkDown && !REQUIRED) {
     console.log('LIVE SMOKE SKIPPED — no outbound network in this environment (nothing to check).');
