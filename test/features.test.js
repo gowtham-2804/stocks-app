@@ -474,9 +474,18 @@ test('suggestLevels: offers levels on the correct side of the price, deduped and
       assert.ok(Math.abs(levels[i].price - levels[j].price) / levels[i].price >= 0.0025, 'duplicate level');
     }
   }
-  // includes the ±5% anchors unless closer named levels crowd them out
-  const pct = levels.filter((l) => l.reason.includes('from here'));
-  assert.ok(pct.length >= 1, 'at least one ±pct anchor');
+  // The capped list only keeps the nearest levels, so whether a generic
+  // ±pct anchor survives depends on how close the named levels happen to be —
+  // and the demo quote is seeded by the day. Check the anchors on a bare quote
+  // (no 52-week range, no pivots), where the result is date-independent, and
+  // only require the capped list to be drawn from the generated levels.
+  const bare = suggestLevels({ price: 100 }, null, { max: 20 });
+  assert.deepEqual(bare.map((l) => l.reason).sort(), ['+5% from here', '−5% from here'].sort(), 'both ±pct anchors on a bare quote');
+  assert.deepEqual(bare.map((l) => l.price).sort((a, b) => a - b), [95, 105]);
+  const all = suggestLevels(q, a, { max: 20 });
+  for (const l of levels) {
+    assert.ok(all.some((o) => o.reason === l.reason && o.price === l.price), `capped level ${l.reason} came from the generated set`);
+  }
 });
 
 test('suggestLevels: 52-week range and pivots are used when they are the nearest levels', () => {

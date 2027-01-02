@@ -1,6 +1,6 @@
 # StockPilot AI — Manager Review Brief
 
-**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **178 automated tests** plus a **25-step end-to-end UI audit** and a **100× soak run**.
+**One-liner:** a full-stack AI stock & crypto assistant covering **India, US, UK and crypto** that runs with **zero API keys**, works offline, and is covered by **186 automated tests** plus a **25-step end-to-end UI audit** and a **100× soak run**.
 
 ---
 
@@ -27,7 +27,8 @@ Browser (vanilla ES modules, no framework, no build step)
  ├─ public/js/views.js      HTML templates for all 9 tabs
  ├─ public/js/risk.js       portfolio risk: covariance vol + correlation matrix, drawdown, Sharpe, effective holdings
 ├─ public/js/compare.js    watchlist comparison rows + best-in-column flags
-├─ lib/sec.js              SEC EDGAR company facts (keyless XBRL: revenue, EPS, cash flow, debt, shares)
+├─ lib/sec.js              SEC EDGAR company facts + submissions (keyless XBRL: revenue, EPS, cash flow, debt, shares, derived ratios, filings)
+├─ scripts/live-smoke.js   one real round-trip to Yahoo · CoinGecko · SEC EDGAR (skips offline, required in CI)
 ├─ shared/holidays.js      exchange holiday + early-close calendars (NSE/BSE, NYSE/Nasdaq, LSE; 2026–2027)
  ├─ public/js/drawer.js     detail drawer (chart + verdict + plan + news)
  └─ shared/*.js             universe, format, yahoo parsers, session clock (server + browser)
@@ -54,7 +55,7 @@ Express server (server.js)
 
 | Check | How | Result |
 |---|---|---|
-| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **178 pass, 0 fail** |
+| Unit + integration tests | `npm test` (Node's built-in runner, Node 20 / 22 / 24) | **186 pass, 0 fail** |
 | End-to-end UI audit | `npm run audit` (boots the real app in jsdom against the real API, walks all 9 tabs + search/drawer/keyboard/holdings/alerts/backup/CSV/refresh + the `/` search shortcut) | **23/23 steps, 0 errors** |
 | Soak (100×) | `npm run soak` — full tests + audit per run, 340-request burst @ 24 concurrency, static-asset check, memory sampling | **100/100 clean, 0 5xx, p50 ≈ 26 ms, RSS delta ≈ 33 MB** |
 | Live provider paths | `test/live-path.test.js` — stubbed Yahoo/CoinGecko/Kraken payloads through the real endpoints (incl. 429 → Kraken fallback and breaker opening) | **9/9 pass** |
@@ -77,10 +78,11 @@ Test suites: engine math · data parsers/formatters · CSV · sessions · sentim
 ```bash
 npm install
 npm start            # http://localhost:3000  (no .env, no keys)
-npm test             # 178 tests
+npm test             # 186 tests
 npm run audit        # 25-step UI audit (jsdom walk)
 npm run soak         # 30× soak: tests + audit, API burst, static assets, memory (CI runs 3×)
 npm run lint         # syntax check
+npm run live-smoke   # real Yahoo / CoinGecko / SEC EDGAR round-trip (skips when offline; CI requires it)
 docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 ```
 
@@ -90,7 +92,7 @@ docker build -t stockpilot-ai . && docker run -p 3000:3000 stockpilot-ai
 - **Market sessions** use regular exchange hours plus hard-coded **holiday and early-close calendars for 2026–2027** (NSE/BSE, NYSE/Nasdaq, LSE). Exchanges can add closures at short notice, and years beyond the covered window fall back to weekends only — the UI labels which applies.
 - **News sentiment** is a transparent keyword lexicon with negation handling — not an LLM, not a prediction.
 - **Price alerts** are evaluated in the open browser tab (every 60s); notifications require permission; alerts are a convenience, not a guaranteed service. **Suggested levels** come from the symbol's own technical levels (not a forecast), and the trigger history is local to the browser (capped at 60 entries).
-- **Fundamentals** come from SEC EDGAR XBRL company facts — **US filers only**, latest **10-K** annual figures as filed (not restated or adjusted); non-US tickers and SEC outages get an honest note instead of numbers.
+- **Fundamentals** come from SEC EDGAR XBRL company facts — **US filers only**, latest **10-K** annual figures as filed (not restated or adjusted); ratios are plain arithmetic on those figures and **valuation needs a live price** (never the offline demo quote). Non-US tickers and SEC outages get an honest note instead of numbers.
 - **Portfolio FX** uses live rates when available, static fallbacks otherwise; mixing currencies is approximate.
 - **Portfolio risk** volatility/correlation come from daily closes only (no dividends, no FX hedging, no interest rates), estimated over the last ~1 year of overlapping sessions; when any pair cannot be measured the panel falls back to the USD-weighted average and says so. It is a read-out, not a VaR/stress model.
 - **Browser-direct upgrade** relies on a public CORS proxy (allorigins) when the server itself is offline — a privacy caveat, clearly labelled in the UI.

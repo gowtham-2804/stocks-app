@@ -239,11 +239,17 @@ await step('drawer: SEC EDGAR fundamentals load on demand', async () => {
   if (/NaN|undefined/.test(panel)) throw new Error('fundamentals panel leaked NaN/undefined');
   if (!d.includes('SEC EDGAR')) throw new Error('fundamentals panel does not name its source');
   if (d.includes('fundamentals-table')) {
-    // CI has internet, so the live SEC path really runs there: the table must
-    // look like a table (a header plus a handful of rows, revenue included).
+    // If the SEC answers (it does on a machine with outbound internet), the
+    // panel must be complete: the annual table, the derived ratios, a
+    // valuation block and the filing list.
     const rows = (panel.match(/<tr>/g) || []).length;
     if (rows < 4) throw new Error(`fundamentals table is suspiciously thin (${rows} rows)`);
     if (!/Revenue/i.test(panel)) throw new Error('fundamentals table has no revenue row');
+    if (!/Key ratios/i.test(panel)) throw new Error('key ratios block missing');
+    if (!/Valuation/i.test(panel)) throw new Error('valuation block missing');
+    if (!/Recent SEC filings/i.test(panel)) throw new Error('recent filings block missing');
+    const links = [...win.document.querySelectorAll('.filing-list a.filing-link')].map((a) => a.getAttribute('href') || '');
+    if (!links.length || !links.every((h) => /^https:\/\/www\.sec\.gov\//.test(h))) throw new Error(`filing links must be sec.gov: ${links.join(', ')}`);
   }
   win.StockPilot.closeDrawer();
   await sleep(80);

@@ -11,7 +11,7 @@ A full-stack app (Node/Express + a zero-dependency vanilla-JS frontend) that:
 - includes an **AI Picks screener** that ranks everything across all four markets,
 - shows **top movers + market breadth** on every market tab (and crypto breadth),
 - pulls **keyless related news headlines** for any ticker in the detail drawer,
-- adds **SEC EDGAR fundamentals** (revenue, EPS, cash flow, balance sheet — keyless, US filers) inside the detail drawer,
+- adds **SEC EDGAR fundamentals** (revenue, EPS, cash flow, balance sheet, **derived ratios**, **valuation** and **recent SEC filings** — all keyless, US filers) inside the detail drawer,
 - has **price alerts** (browser-side, no accounts, optional desktop notifications, **suggested levels** from each symbol's own 52-week range/pivots/support-resistance, and a local **trigger history**) and one-click **backup export/import** of your watchlist, portfolio, cash, alerts and alert history,
 - shows **market session clocks** (open/closed per exchange, with countdowns, **exchange holidays and early closes** for 2026–2027) and a **news mood** score computed from headlines with a tiny local sentiment lexicon,
 - installs as a **PWA** with an **offline app shell** (service worker) and needs no build step,
@@ -28,7 +28,7 @@ Every release is documented in [`CHANGELOG.md`](CHANGELOG.md) (semantic versioni
 
 ## Manager review brief
 
-A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (178 tests · 25-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
+A one-page review document lives at [`docs/REVIEW.md`](docs/REVIEW.md): what the app does, architecture diagram, the zero-key data sources, security/privacy posture, **quality evidence (186 tests · 25-step UI audit · 100× soak · CI · Docker · health endpoint)**, how to run, and an honest limitations list.
 
 ---
 
@@ -43,10 +43,11 @@ npm start
 That's it. **No `.env`, no API keys, no sign-ups, no build step.** Node 18.17+ (uses the built-in `fetch`).
 
 ```bash
-npm test        # 178 tests: AI engine math, data layer, API integration, jsdom UI smoke test
+npm test        # 186 tests: AI engine math, data layer, API integration, jsdom UI smoke test
 npm run soak    # 30x soak: full tests + UI audit each run, 340-request API burst, static assets, memory
 npm run audit   # 25-step UI audit: boots the real app in jsdom and walks every tab + interaction
 npm run lint    # syntax-check every JS file
+npm run live-smoke  # one real round-trip to Yahoo · CoinGecko · SEC EDGAR (skips offline)
 npm run dev     # auto-restart on file changes
 ```
 
@@ -60,7 +61,7 @@ Run it on your own machine (with internet) and every tab is **live** immediately
 |---|---|
 | **Dashboard** | AI Market Mood gauge (risk-on/risk-off), **market session strip** (India/US/UK open-closed + countdowns, holiday-aware), AI Top Picks, global benchmarks, commodities & FX, "how the AI works" |
 | **India** | NSE/BSE session badge + Nifty 50 / Sensex / Nifty Bank + 34 AI-scored NSE stocks (RELIANCE, TCS, HDFCBANK, INFY, …) |
-| **United States** | NYSE/NASDAQ session badge + S&P 500 / Nasdaq / Dow / Russell 2000 + 50 AI-scored stocks (AAPL, MSFT, NVDA, TSLA, …) — each US ticker also has **SEC EDGAR fundamentals** in its drawer (revenue, EPS, cash flow, assets, debt; keyless) |
+| **United States** | NYSE/NASDAQ session badge + S&P 500 / Nasdaq / Dow / Russell 2000 + 50 AI-scored stocks (AAPL, MSFT, NVDA, TSLA, …) — each US ticker also has **SEC EDGAR fundamentals** in its drawer: annual revenue/EPS/cash flow/assets/debt, **key ratios** (margins, YoY growth, ROE, debt/equity, book value/share), **valuation** (market cap, P/E, P/B, P/S, FCF & dividend yield — only from a *live* price) and the **recent SEC filing list**, all keyless |
 | **United Kingdom** | LSE session badge + FTSE 100 / FTSE 250 + 24 LSE stocks (SHEL, AZN, HSBA, BP, …) — priced in pence like the LSE |
 | **Crypto** | “Trades 24/7” badge + top 24 coins (CoinGecko keyless): price, 1h/24h/7d, market cap, volume, 7d sparkline + AI signal |
 | **AI Picks** | Every analysed symbol ranked by AI score — filter by market, signal, min score, risk, R:R |
@@ -176,8 +177,9 @@ stocks-app/
 │       ├── compare.js        watchlist comparison rows + best-in-column flags
 │       ├── backup.js         backup serialise/parse/validate
 │       └── views.js          HTML templates for every tab (+ market/crypto stats)
-├── test/                     178 node:test suites (engine, data, API, live-path, SEC, session, holidays, csv, risk, compare, jsdom UI smoke, features)
+├── test/                     186 node:test suites (engine, data, API, live-path, SEC, SEC drawer UI, session, holidays, csv, risk, compare, jsdom UI smoke, features)
 ├── scripts/audit.js          25-step end-to-end UI audit (jsdom walk of every tab + interaction)
+├── scripts/live-smoke.js     one real round-trip to Yahoo · CoinGecko · SEC EDGAR (skips offline, required in CI)
 ├── scripts/soak.js           soak runner: N× tests + audit, API concurrency burst, static assets, memory
 ├── docs/RESEARCH.md          browser research: which keyless APIs work, which don't
 └── docs/REVIEW.md            manager review brief: features, architecture, quality evidence, limits
@@ -206,6 +208,8 @@ npm test
 - **Sub-cent coin precision**: `roundPrice()` (in `shared/format.js`) keeps 4 significant digits below $1, so PEPE/SHIB prices, 24h ranges, ATHs and 168-point sparklines never round to `0` — covered on the demo generator (`test/data.test.js`), the CoinGecko normaliser and the live `/api/crypto/markets` payload (`test/live-path.test.js`).
 - **Live provider paths** (`test/live-path.test.js`): stubs `fetch` with realistic Yahoo chart/search/news, CoinGecko markets/history and Kraken payloads and drives the real API end-to-end — live quote/batch/search/news/crypto/history, `mode: live` health, CoinGecko 429 → Kraken fallback, all-providers-down demo fallback, and breaker opening after 3 failures. This covers the code path the offline sandbox soak cannot reach.
 - **Portfolio risk** (`test/risk.test.js`): `portfolioRisk()` weighted volatility / max drawdown / 1-year return / Sharpe proxy, inverse-Herfindahl effective holdings, per-holding share of risk (sums to 100), holdings without history excluded from the weighted figures, `trailingReturn()`, risk-label and score thresholds, and an end-to-end run over real demo quotes + analyses.
+- **SEC EDGAR derived metrics + filings** (`test/sec.test.js`): previous-year annual figures drive YoY growth (10-Q quarters never do), margins/ROE/debt-to-equity/book-value maths, valuation only from a live price (`P/E = price / EPS`, market cap = shares × price, negative EPS → no P/E, missing shares → no market cap), the columnar `filings.recent` → rows parser (10-K and 10-Q always kept, sec.gov links, garbage in → `null`), and the route returning metrics + filings even without a live price.
+- **SEC drawer UI** (`test/sec-ui.test.js`, jsdom): the panel renders facts, key ratios, valuation tiles, filing links (`https://www.sec.gov/…`, `rel=noopener`), shows no valuation when the price is not live, and shows the honest note when the SEC is unreachable — with no `NaN`/`undefined` anywhere.
 - **SEC EDGAR fundamentals** (`test/sec.test.js`, stubbed `fetch`): latest 10-K annual figures are picked over the 10-Q quarter, free cash flow = operating cash flow − capex, `dei` share counts, missing concepts stay `null` (never `NaN`), CIK resolution + caching, unknown/non-US tickers and network failure throw honestly, and the `/api/fundamentals/:symbol` route answers `live:false` + a reason instead of a 5xx.
 - **Watchlist comparison** (`test/compare.test.js`): `compareRows()` sorts by AI score, flags best-in-column (highest score/return/RSI, lowest volatility), keeps symbols without analysis last and out of every "best", drops junk rows, and `comparableCount()` decides whether the table renders.
 - **Correlation & covariance risk** (`test/risk.test.js`): `dailyReturns()` / `annualisedFromReturns()` / `correlationOf()` (Pearson on timestamp-aligned daily returns, `null` below 30 overlapping sessions or for a flat leg) and `covarianceRisk()` — covariance volatility σ = √(wᵀΣw), Euler risk contributions that sum to 100, diversification ratio, and a strict fallback to the weighted average whenever any pair cannot be measured or fewer than two holdings have history.
